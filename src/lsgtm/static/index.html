@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="__LSGTM_CSRF_TOKEN__">
+    <title>LS-GTM | Local CRM</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="LS-GTM dashboard home">
+        <span class="brand-mark" aria-hidden="true">L</span>
+        <span>LS-GTM <small>PERSONAL CRM</small></span>
+      </a>
+      <span class="local-badge"><span aria-hidden="true"></span> LOCAL ONLY</span>
+    </header>
+
+    <main>
+      <section class="intro">
+        <div>
+          <p class="eyebrow">YOUR GTM WORKSPACE</p>
+          <h1>Find the right clients.<br><span>Move every lead forward.</span></h1>
+          <p class="intro-copy">A private local dashboard for researching prospects and managing your sales pipeline.</p>
+        </div>
+        <p class="safety-note">Outreach is never sent from this dashboard. Draft approvals are only recorded here.</p>
+      </section>
+
+      <section class="stats" aria-label="CRM overview" aria-live="polite">
+        <article class="stat-card"><span>Companies</span><strong id="company-count">—</strong></article>
+        <article class="stat-card"><span>Leads</span><strong id="lead-count">—</strong></article>
+        <article class="stat-card"><span>Need review</span><strong id="draft-count">—</strong></article>
+        <article class="stat-card"><span>Qualified</span><strong id="qualified-count">—</strong></article>
+      </section>
+
+      <section class="workspace-grid">
+        <div class="panel leads-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">PIPELINE</p>
+              <h2>Your leads</h2>
+            </div>
+            <span id="lead-total" class="muted"></span>
+          </div>
+          <form id="new-lead-form" class="lead-form">
+            <h3>Add a lead</h3>
+            <div class="form-grid">
+              <label>Company name<input name="company_name" required maxlength="160"></label>
+              <label>Company website<input name="company_domain" placeholder="example.com" maxlength="253"></label>
+              <label>Contact name<input name="contact_name" required maxlength="160"></label>
+              <label>Role<input name="role" placeholder="Founder" maxlength="160"></label>
+              <label>Service to offer<input name="service_interest" required placeholder="Voice AI" maxlength="240"></label>
+              <label>Email (optional)<input name="email" type="email" maxlength="320"></label>
+            </div>
+            <button class="button button-primary" type="submit">Add to CRM</button>
+          </form>
+
+          <div class="filters">
+            <label class="search-label">Search leads<input id="search-input" type="search" placeholder="Name, company, role or email"></label>
+            <label>Stage<select id="stage-filter"><option value="">All stages</option></select></label>
+            <label>Fit<select id="qualification-filter"><option value="">All</option><option value="pending">Not reviewed</option><option value="qualified">Qualified</option><option value="not_fit">Not a fit</option></select></label>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Company / contact</th><th>Service</th><th>Stage</th><th>Fit</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+              <tbody id="lead-rows"><tr><td colspan="5" class="empty-state">Loading leads…</td></tr></tbody>
+            </table>
+          </div>
+          <div class="pagination">
+            <button id="previous-page" class="button button-quiet" type="button">Previous</button>
+            <span id="page-label" class="muted"></span>
+            <button id="next-page" class="button button-quiet" type="button">Next</button>
+          </div>
+        </div>
+
+        <aside class="panel review-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">HUMAN CHECK</p>
+              <h2>Draft review</h2>
+            </div>
+          </div>
+          <p class="muted">Reviewing a draft does not send it. Sending is not available in this app.</p>
+          <div id="draft-list" class="draft-list" aria-live="polite"><p class="empty-state">Loading drafts…</p></div>
+        </aside>
+      </section>
+
+      <section id="lead-detail" class="panel detail-panel" hidden aria-live="polite"></section>
+      <p id="status-message" class="status-message" role="status" aria-live="polite"></p>
+    </main>
+    <footer><span>LS-GTM</span><span>Private to this device · No outreach integrations</span></footer>
+  </body>
+</html>

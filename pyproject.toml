@@ -1,0 +1,13 @@
+[project]
+name = "lsgtm"
+version = "0.1.0"
+description = "Local-first GTM and CRM lead pipeline"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.scripts]
+lsgtm = "lsgtm.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
