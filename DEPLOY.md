@@ -32,8 +32,11 @@ PYTHONPATH=src python3 -m lsgtm init --db "$DATABASE_URL"
 
 1. Import `rafeyy-sxk/LS-GTM`.
 2. Use branch `cursor/finish-lsgtm-mvp-8cce` or the default branch after merge.
-3. Leave the root as the repository root so both `web/` and `api/index.py` deploy.
-4. `vercel.json` installs Python + Next dependencies and builds `web/`.
+3. Set **Root Directory** to `web`. This is required. The repository root `package.json` is the Amplify CDK package and does not declare `next`.
+4. Set **Framework Preset** to Next.js.
+5. Leave Install Command and Build Command as the Next.js defaults. Do not run `pip install`. Vercel installs `web/requirements.txt` for the Python function itself. A bare `pip install` fails on Vercel's uv-managed Python.
+6. Turn on **Include source files outside of the Root Directory** so the prebuild step can copy `../src/lsgtm` into `web/api/_lib/lsgtm`.
+7. `web/vercel.json` rewrites `/api/*` and `/unsubscribe/*` to the Python function, so the UI and API share one domain.
 
 ### 4. Vercel environment variables
 

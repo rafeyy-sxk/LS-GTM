@@ -1,0 +1,20 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "functions": {
+    "api/index.py": {
+      "includeFiles": "api/_lib/**",
+      "maxDuration": 60
+    }
+  },
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "/api/index" },
+    { "source": "/unsubscribe/:token", "destination": "/api/index" }
+  ],
+  "crons": [
+    { "path": "/api/cron/hourly", "schedule": "0 7 * * *" },
+    { "path": "/api/cron/send", "schedule": "0 12 * * *" },
+    { "path": "/api/cron/replies", "schedule": "0 16 * * *" },
+    { "path": "/api/cron/daily", "schedule": "15 6 * * *" }
+  ]
+}
