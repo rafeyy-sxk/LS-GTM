@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Card, PageHeader } from "@/components/ui";
+import { Card, PageHeader, cnButton } from "@/components/ui";
 import { api } from "@/lib/api";
 
 type Niche = {
@@ -54,6 +54,22 @@ export default function DemandPage() {
               <div className="font-display text-3xl tabular-nums">{row.demand_score}</div>
             </div>
             <p className="mt-2 text-sm">Signals {row.signal_volume} · 7d {row.growth_7d} · 30d {row.growth_30d} · kept share {row.quality}%</p>
+            <ul className="mt-2 grid gap-1 text-sm">
+              {(row.examples || []).map((example) => (
+                <li key={example.source_url}><a className="text-fuchsia-600 underline" href={example.source_url}>{example.title}</a></li>
+              ))}
+            </ul>
+            <button
+              className={`${cnButton("quiet")} mt-3`}
+              type="button"
+              onClick={async () => {
+                await api("/api/presets", { method: "POST", body: JSON.stringify({ name: `Hunt ${row.name}`, filters: { niche: row.id, min_score: 80 } }) });
+                await api("/api/onboarding", { method: "POST", body: JSON.stringify({ niches: [row.id], onboarded: true }) });
+                toast.success(`Saved a hunt preset for ${row.name}`);
+              }}
+            >
+              Hunt this niche
+            </button>
           </Card>
         ))}
       </div>

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { motion } from "framer-motion";
 import { Card, PageHeader, Pill, Skeleton } from "@/components/ui";
 import { CountUp } from "@/components/count-up";
@@ -22,6 +22,7 @@ type Niche = { id: string; name: string; demand_score: number };
 type HuntStatus = { settings: { onboarded: boolean }; qualified: Qualified[] };
 
 const KPI_TONES = ["kpi-pink", "kpi-orange", "kpi-violet", "kpi-cyan", "kpi-lime", "kpi-blue"];
+const CHART_COLORS = ["#f472b6", "#fb923c", "#a78bfa", "#38bdf8", "#34d399", "#f97316"];
 
 export default function OverviewPage() {
   const [data, setData] = useState<Analytics | null>(null);
@@ -110,7 +111,9 @@ export default function OverviewPage() {
                 <XAxis dataKey="name" />
                 <YAxis />
                 <Tooltip />
-                <Bar dataKey="value" fill="#8b5cf6" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="value" radius={[8, 8, 0, 0]}>
+                  {niches.slice(0, 6).map((niche, index) => <Cell key={niche.id} fill={CHART_COLORS[index % CHART_COLORS.length]} />)}
+                </Bar>
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -127,7 +130,9 @@ export default function OverviewPage() {
                 <XAxis dataKey="label" />
                 <YAxis allowDecimals={false} />
                 <Tooltip />
-                <Bar dataKey="value" fill="#f97316" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="value" radius={[8, 8, 0, 0]}>
+                  {data.funnel.map((item, index) => <Cell key={item.label} fill={CHART_COLORS[index % CHART_COLORS.length]} />)}
+                </Bar>
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -137,6 +142,16 @@ export default function OverviewPage() {
           <LazyScene points={18} />
         </Card>
       </div>
+
+      <Card>
+        <h2 className="font-display mb-3 text-2xl">Activity</h2>
+        <ol className="grid gap-2 border-l border-border pl-4 text-sm">
+          {data.activity.length === 0 && <li className="text-muted-foreground">No activity yet. Run a hunt to start the timeline.</li>}
+          {data.activity.slice(0, 8).map((item, index) => (
+            <li key={index}><span className="font-medium">{item.contact_name}</span> · {item.activity_type} · {item.note}</li>
+          ))}
+        </ol>
+      </Card>
     </div>
   );
 }

@@ -39,6 +39,10 @@ export default function SettingsPage() {
         </dl>
       </Card>
       <Card>
+        <h2 className="mb-3 font-semibold">Hunt defaults</h2>
+        <p className="text-sm text-muted-foreground">Change niches, sources, work mode, and geography from Overview before the next hunt. Cron continues the same hunt in short chunks.</p>
+      </Card>
+      <Card>
         <h2 className="mb-3 font-semibold">Niche keywords</h2>
         <form
           className="mb-3 flex gap-2"
@@ -55,7 +59,7 @@ export default function SettingsPage() {
         </form>
         <div className="flex flex-wrap gap-2">
           {keywords.map((item) => (
-            <span key={item.id} className="rounded-full bg-[var(--accent-soft)] px-3 py-1 text-xs">{item.keyword}</span>
+            <span key={item.id} className="rounded-full bg-violet-100 px-3 py-1 text-xs text-violet-800 dark:bg-violet-950 dark:text-violet-100">{item.keyword}</span>
           ))}
         </div>
       </Card>

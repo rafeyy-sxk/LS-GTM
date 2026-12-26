@@ -9,6 +9,7 @@ const ITEMS = [
   ["Demand Radar", "/demand"],
   ["Signals", "/signals"],
   ["Communities", "/communities"],
+  ["Filters", "/filters"],
   ["Qualified", "/qualified"],
   ["Dossiers", "/dossiers"],
   ["Pipeline", "/pipeline"],

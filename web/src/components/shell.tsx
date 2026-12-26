@@ -12,6 +12,7 @@ import {
   Phone,
   Radar,
   Radio,
+  SlidersHorizontal,
   Search,
   Send,
   Settings,
@@ -46,6 +47,7 @@ const GROUPS = [
     { href: "/demand", label: "Demand Radar", icon: Radar },
     { href: "/signals", label: "Signals", icon: Radio },
     { href: "/communities", label: "Communities", icon: Activity },
+    { href: "/filters", label: "Filters", icon: SlidersHorizontal },
   ]},
   { label: "Leads", items: [
     { href: "/qualified", label: "Qualified", icon: Users },
@@ -84,11 +86,17 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const { theme, setTheme } = useTheme();
   const [summary, setSummary] = useState<Summary | null>(null);
   const [hunt, setHunt] = useState<HuntStatus | null>(null);
+  const [presets, setPresets] = useState<{ preset_id: string; name: string; filters: Record<string, unknown> }[]>([]);
+  const [presetId, setPresetId] = useState("all");
   const [running, setRunning] = useState(false);
 
   useEffect(() => {
     api<Summary>("/api/summary").then(setSummary).catch(() => setSummary(null));
-    api<HuntStatus>("/api/hunt").then(setHunt).catch(() => setHunt(null));
+    api<HuntStatus & { settings?: { preset_id?: string } }>("/api/hunt").then((payload) => {
+      setHunt(payload);
+      if (payload.settings?.preset_id) setPresetId(payload.settings.preset_id);
+    }).catch(() => setHunt(null));
+    api<{ preset_id: string; name: string; filters: Record<string, unknown> }[]>("/api/presets").then(setPresets).catch(() => setPresets([]));
   }, [pathname]);
 
   async function huntNow() {
@@ -165,6 +173,28 @@ export function Shell({ children }: { children: React.ReactNode }) {
           >
             <Search size={14} /> Search <kbd className="ml-auto text-[10px]">⌘K</kbd>
           </button>
+          <select
+            aria-label="Preset"
+            className="hidden rounded-xl border border-border bg-card px-2 py-2 text-xs lg:block"
+            value={presetId}
+            onChange={async (event) => {
+              const next = event.target.value;
+              setPresetId(next);
+              const preset = presets.find((item) => item.preset_id === next);
+              await api("/api/onboarding", {
+                method: "POST",
+                body: JSON.stringify({
+                  preset_id: next === "all" ? "" : next,
+                  geography: String(preset?.filters.geography || "any"),
+                  work_modes: preset?.filters.work_mode && preset.filters.work_mode !== "any" ? [preset.filters.work_mode] : ["remote", "hybrid", "onsite"],
+                }),
+              });
+              toast.success(next === "all" ? "Using all services" : `Preset ${preset?.name || next} saved`);
+            }}
+          >
+            <option value="all">All services</option>
+            {presets.map((preset) => <option key={preset.preset_id} value={preset.preset_id}>{preset.name}</option>)}
+          </select>
           <span className="hidden rounded-full bg-violet-100 px-3 py-1 text-xs font-medium text-violet-800 lg:inline dark:bg-violet-950 dark:text-violet-100">
             Last hunt: {relativeTime(hunt?.last_hunt_at)} · Next: {hunt?.next_hunt_label || "06:00 UTC"}
           </span>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Card, Pill } from "@/components/ui";
+import { Card, PageHeader, Pill } from "@/components/ui";
 import { api } from "@/lib/api";
 
 type Motion = { motion_id: string; name: string; signal_type: string; steps: string[] };
@@ -13,8 +13,7 @@ export default function MotionsPage() {
   }, []);
   return (
     <div>
-      <h1 className="page-title">Motions</h1>
-      <p className="mt-2 text-sm text-muted-foreground">Approval-only playbooks. Nothing sends until you approve each step.</p>
+      <PageHeader title="Motions" description="Approval-only playbooks. Nothing sends until you approve each step." />
       <div className="mt-4 grid gap-3">
         {motions.map((motion) => (
           <Card key={motion.motion_id} className="hover-lift">

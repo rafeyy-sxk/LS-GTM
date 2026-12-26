@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Card, Pill, cnButton } from "@/components/ui";
+import { Card, PageHeader, Pill, cnButton } from "@/components/ui";
 import { api } from "@/lib/api";
 
 type Community = {
@@ -28,15 +28,11 @@ export default function CommunitiesPage() {
   }, []);
   return (
     <div>
-      <div className="mb-4 flex items-center justify-between">
-        <div>
-          <h1 className="page-title">Communities</h1>
-          <p className="text-sm text-muted-foreground">Public sources only. Switch off low-yield communities.</p>
-        </div>
-        <button className={cnButton("primary")} type="button" onClick={async () => { await api("/api/communities/run", { method: "POST", body: "{}" }); await refresh(); }}>
-          Run enabled sources
-        </button>
-      </div>
+      <PageHeader
+        title="Communities"
+        description="Public sources only. Switch off low-yield communities."
+        actions={<button className={cnButton("primary")} type="button" onClick={async () => { await api("/api/communities/run", { method: "POST", body: "{}" }); await refresh(); }}>Run enabled sources</button>}
+      />
       <div className="grid gap-3">
         {rows.map((row) => (
           <Card key={row.community_id}>
