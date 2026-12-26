@@ -1,0 +1,500 @@
+from __future__ import annotations
+
+from typing import Any
+
+
+SQLITE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS companies (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    domain TEXT UNIQUE,
+    owner_id TEXT,
+    next_eligible_at TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS leads (
+    id INTEGER PRIMARY KEY,
+    company_id INTEGER NOT NULL REFERENCES companies(id),
+    contact_name TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT '',
+    service_interest TEXT NOT NULL,
+    email TEXT NOT NULL DEFAULT '',
+    stage TEXT NOT NULL DEFAULT 'new',
+    qualification TEXT NOT NULL DEFAULT 'pending',
+    qualification_reason TEXT NOT NULL DEFAULT '',
+    do_not_contact INTEGER NOT NULL DEFAULT 0,
+    sequence_status TEXT NOT NULL DEFAULT 'idle',
+    last_reply_class TEXT,
+    last_replied_at TEXT,
+    next_eligible_at TEXT,
+    owner_id TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS evidence (
+    id INTEGER PRIMARY KEY,
+    lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    claim TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    observed_at TEXT NOT NULL,
+    verified INTEGER NOT NULL DEFAULT 0,
+    owner_id TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS activities (
+    id INTEGER PRIMARY KEY,
+    lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    activity_type TEXT NOT NULL,
+    note TEXT NOT NULL,
+    owner_id TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS drafts (
+    id INTEGER PRIMARY KEY,
+    lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    channel TEXT NOT NULL,
+    body TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending_review',
+    review_note TEXT NOT NULL DEFAULT '',
+    owner_id TEXT,
+    created_at TEXT NOT NULL,
+    reviewed_at TEXT
+);
+CREATE TABLE IF NOT EXISTS system_controls (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    discovery_enabled INTEGER NOT NULL DEFAULT 1,
+    discovery_daily_target INTEGER NOT NULL DEFAULT 1000,
+    outreach_mode TEXT NOT NULL DEFAULT 'DRAFT_ONLY'
+        CHECK (outreach_mode IN ('DRAFT_ONLY', 'AUTO_SEND', 'PAUSED')),
+    sends_per_inbox_min INTEGER NOT NULL DEFAULT 25,
+    sends_per_inbox_max INTEGER NOT NULL DEFAULT 30,
+    reaudit_cooldown_days INTEGER NOT NULL DEFAULT 75,
+    daily_api_budget_usd NUMERIC NOT NULL DEFAULT 5.00,
+    max_bounce_rate NUMERIC NOT NULL DEFAULT 0.03,
+    pause_reason TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS suppression_list (
+    id INTEGER PRIMARY KEY,
+    email TEXT UNIQUE,
+    domain TEXT,
+    reason TEXT NOT NULL CHECK (reason IN ('UNSUBSCRIBE', 'BOUNCE', 'MANUAL')),
+    source_lead_id INTEGER REFERENCES leads(id) ON DELETE SET NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sequence_steps (
+    id INTEGER PRIMARY KEY,
+    lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    step_number INTEGER NOT NULL,
+    channel TEXT NOT NULL DEFAULT 'email',
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'sent', 'paused', 'cancelled', 'completed')),
+    scheduled_at TEXT,
+    completed_at TEXT,
+    pause_reason TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS reply_events (
+    id INTEGER PRIMARY KEY,
+    lead_id INTEGER REFERENCES leads(id) ON DELETE SET NULL,
+    sender_email TEXT NOT NULL DEFAULT '',
+    sender_domain TEXT NOT NULL DEFAULT '',
+    classification TEXT NOT NULL
+        CHECK (classification IN (
+            'INTERESTED', 'OBJECTION', 'OUT_OF_OFFICE',
+            'NOT_INTERESTED', 'UNSUBSCRIBE', 'BOUNCE'
+        )),
+    subject TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL DEFAULT '',
+    event_type TEXT NOT NULL DEFAULT 'reply',
+    is_hard_bounce INTEGER NOT NULL DEFAULT 0,
+    action_taken TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sending_domains (
+    id INTEGER PRIMARY KEY,
+    domain TEXT NOT NULL UNIQUE,
+    dkim_selector TEXT NOT NULL DEFAULT 'default',
+    spf_valid INTEGER,
+    dkim_valid INTEGER,
+    dmarc_valid INTEGER,
+    blacklist_status TEXT NOT NULL DEFAULT 'unchecked',
+    sent_count INTEGER NOT NULL DEFAULT 0,
+    bounce_count INTEGER NOT NULL DEFAULT 0,
+    bounce_rate NUMERIC NOT NULL DEFAULT 0,
+    last_checked_at TEXT,
+    last_failure_reason TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'unknown'
+        CHECK (status IN ('healthy', 'failing', 'unknown')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS domain_health_checks (
+    id INTEGER PRIMARY KEY,
+    domain TEXT NOT NULL,
+    spf_valid INTEGER NOT NULL DEFAULT 0,
+    dkim_valid INTEGER NOT NULL DEFAULT 0,
+    dmarc_valid INTEGER NOT NULL DEFAULT 0,
+    blacklist_status TEXT NOT NULL DEFAULT 'unchecked',
+    bounce_rate NUMERIC NOT NULL DEFAULT 0,
+    passed INTEGER NOT NULL DEFAULT 0,
+    failure_reason TEXT NOT NULL DEFAULT '',
+    checked_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS system_alerts (
+    id INTEGER PRIMARY KEY,
+    severity TEXT NOT NULL DEFAULT 'warning'
+        CHECK (severity IN ('info', 'warning', 'critical')),
+    source TEXT NOT NULL,
+    message TEXT NOT NULL,
+    details_json TEXT NOT NULL DEFAULT '{}',
+    acknowledged INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS upwork_profiles (
+    id INTEGER PRIMARY KEY,
+    owner_id TEXT NOT NULL,
+    upwork_user_id TEXT NOT NULL DEFAULT '',
+    display_name TEXT NOT NULL DEFAULT '',
+    profile_url TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
+    skills_json TEXT NOT NULL DEFAULT '[]',
+    oauth_state TEXT NOT NULL DEFAULT '',
+    access_token_ref TEXT NOT NULL DEFAULT '',
+    refresh_token_ref TEXT NOT NULL DEFAULT '',
+    token_expires_at TEXT,
+    status TEXT NOT NULL DEFAULT 'disconnected'
+        CHECK (status IN ('disconnected', 'pending_oauth', 'connected', 'error')),
+    last_error TEXT NOT NULL DEFAULT '',
+    last_synced_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(owner_id)
+);
+CREATE TABLE IF NOT EXISTS upwork_jobs (
+    id INTEGER PRIMARY KEY,
+    owner_id TEXT NOT NULL,
+    upwork_job_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    job_url TEXT NOT NULL DEFAULT '',
+    budget_text TEXT NOT NULL DEFAULT '',
+    client_country TEXT NOT NULL DEFAULT '',
+    skills_json TEXT NOT NULL DEFAULT '[]',
+    published_at TEXT,
+    status TEXT NOT NULL DEFAULT 'new'
+        CHECK (status IN ('new', 'reviewed', 'converted', 'skipped')),
+    created_at TEXT NOT NULL,
+    UNIQUE(owner_id, upwork_job_id)
+);
+CREATE TABLE IF NOT EXISTS ai_provider_attempts (
+    id INTEGER PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    task TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    utc_day TEXT NOT NULL,
+    status TEXT NOT NULL,
+    input_tokens INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    reserved_usd NUMERIC NOT NULL DEFAULT 0,
+    daily_spend_usd NUMERIC NOT NULL DEFAULT 0,
+    error_code TEXT NOT NULL DEFAULT '',
+    fallback_reason TEXT NOT NULL DEFAULT '',
+    retry_at TEXT,
+    owner_id TEXT,
+    created_at TEXT NOT NULL,
+    completed_at TEXT
+);
+CREATE TABLE IF NOT EXISTS ai_daily_spend (
+    utc_day TEXT PRIMARY KEY,
+    spent_usd NUMERIC NOT NULL DEFAULT 0,
+    reserved_usd NUMERIC NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS ai_provider_state (
+    provider TEXT PRIMARY KEY,
+    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+    cooldown_until TEXT,
+    last_error_code TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_attempts_run_id ON ai_provider_attempts(run_id);
+CREATE INDEX IF NOT EXISTS idx_ai_attempts_created_at ON ai_provider_attempts(created_at);
+CREATE INDEX IF NOT EXISTS idx_suppression_domain ON suppression_list(domain);
+CREATE INDEX IF NOT EXISTS idx_sequence_steps_lead_id ON sequence_steps(lead_id);
+CREATE INDEX IF NOT EXISTS idx_reply_events_lead_id ON reply_events(lead_id);
+CREATE INDEX IF NOT EXISTS idx_domain_checks_domain ON domain_health_checks(domain);
+CREATE INDEX IF NOT EXISTS idx_system_alerts_created_at ON system_alerts(created_at);
+CREATE INDEX IF NOT EXISTS idx_upwork_jobs_owner_id ON upwork_jobs(owner_id);
+"""
+
+POSTGRES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS companies (
+    id BIGSERIAL PRIMARY KEY,
+    name TEXT NOT NULL,
+    domain TEXT UNIQUE,
+    owner_id TEXT,
+    next_eligible_at TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS leads (
+    id BIGSERIAL PRIMARY KEY,
+    company_id BIGINT NOT NULL REFERENCES companies(id),
+    contact_name TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT '',
+    service_interest TEXT NOT NULL,
+    email TEXT NOT NULL DEFAULT '',
+    stage TEXT NOT NULL DEFAULT 'new',
+    qualification TEXT NOT NULL DEFAULT 'pending',
+    qualification_reason TEXT NOT NULL DEFAULT '',
+    do_not_contact BOOLEAN NOT NULL DEFAULT FALSE,
+    sequence_status TEXT NOT NULL DEFAULT 'idle',
+    last_reply_class TEXT,
+    last_replied_at TEXT,
+    next_eligible_at TEXT,
+    owner_id TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS evidence (
+    id BIGSERIAL PRIMARY KEY,
+    lead_id BIGINT NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    claim TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    observed_at TEXT NOT NULL,
+    verified BOOLEAN NOT NULL DEFAULT FALSE,
+    owner_id TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS activities (
+    id BIGSERIAL PRIMARY KEY,
+    lead_id BIGINT NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    activity_type TEXT NOT NULL,
+    note TEXT NOT NULL,
+    owner_id TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS drafts (
+    id BIGSERIAL PRIMARY KEY,
+    lead_id BIGINT NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    channel TEXT NOT NULL,
+    body TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending_review',
+    review_note TEXT NOT NULL DEFAULT '',
+    owner_id TEXT,
+    created_at TEXT NOT NULL,
+    reviewed_at TEXT
+);
+CREATE TABLE IF NOT EXISTS system_controls (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    discovery_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    discovery_daily_target INTEGER NOT NULL DEFAULT 1000,
+    outreach_mode TEXT NOT NULL DEFAULT 'DRAFT_ONLY'
+        CHECK (outreach_mode IN ('DRAFT_ONLY', 'AUTO_SEND', 'PAUSED')),
+    sends_per_inbox_min INTEGER NOT NULL DEFAULT 25,
+    sends_per_inbox_max INTEGER NOT NULL DEFAULT 30,
+    reaudit_cooldown_days INTEGER NOT NULL DEFAULT 75,
+    daily_api_budget_usd NUMERIC(12, 6) NOT NULL DEFAULT 5.00,
+    max_bounce_rate NUMERIC(6, 4) NOT NULL DEFAULT 0.03,
+    pause_reason TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS suppression_list (
+    id BIGSERIAL PRIMARY KEY,
+    email TEXT UNIQUE,
+    domain TEXT,
+    reason TEXT NOT NULL CHECK (reason IN ('UNSUBSCRIBE', 'BOUNCE', 'MANUAL')),
+    source_lead_id BIGINT REFERENCES leads(id) ON DELETE SET NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sequence_steps (
+    id BIGSERIAL PRIMARY KEY,
+    lead_id BIGINT NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    step_number INTEGER NOT NULL,
+    channel TEXT NOT NULL DEFAULT 'email',
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'sent', 'paused', 'cancelled', 'completed')),
+    scheduled_at TEXT,
+    completed_at TEXT,
+    pause_reason TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS reply_events (
+    id BIGSERIAL PRIMARY KEY,
+    lead_id BIGINT REFERENCES leads(id) ON DELETE SET NULL,
+    sender_email TEXT NOT NULL DEFAULT '',
+    sender_domain TEXT NOT NULL DEFAULT '',
+    classification TEXT NOT NULL
+        CHECK (classification IN (
+            'INTERESTED', 'OBJECTION', 'OUT_OF_OFFICE',
+            'NOT_INTERESTED', 'UNSUBSCRIBE', 'BOUNCE'
+        )),
+    subject TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL DEFAULT '',
+    event_type TEXT NOT NULL DEFAULT 'reply',
+    is_hard_bounce BOOLEAN NOT NULL DEFAULT FALSE,
+    action_taken TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sending_domains (
+    id BIGSERIAL PRIMARY KEY,
+    domain TEXT NOT NULL UNIQUE,
+    dkim_selector TEXT NOT NULL DEFAULT 'default',
+    spf_valid BOOLEAN,
+    dkim_valid BOOLEAN,
+    dmarc_valid BOOLEAN,
+    blacklist_status TEXT NOT NULL DEFAULT 'unchecked',
+    sent_count INTEGER NOT NULL DEFAULT 0,
+    bounce_count INTEGER NOT NULL DEFAULT 0,
+    bounce_rate NUMERIC(6, 4) NOT NULL DEFAULT 0,
+    last_checked_at TEXT,
+    last_failure_reason TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'unknown'
+        CHECK (status IN ('healthy', 'failing', 'unknown')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS domain_health_checks (
+    id BIGSERIAL PRIMARY KEY,
+    domain TEXT NOT NULL,
+    spf_valid BOOLEAN NOT NULL DEFAULT FALSE,
+    dkim_valid BOOLEAN NOT NULL DEFAULT FALSE,
+    dmarc_valid BOOLEAN NOT NULL DEFAULT FALSE,
+    blacklist_status TEXT NOT NULL DEFAULT 'unchecked',
+    bounce_rate NUMERIC(6, 4) NOT NULL DEFAULT 0,
+    passed BOOLEAN NOT NULL DEFAULT FALSE,
+    failure_reason TEXT NOT NULL DEFAULT '',
+    checked_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS system_alerts (
+    id BIGSERIAL PRIMARY KEY,
+    severity TEXT NOT NULL DEFAULT 'warning'
+        CHECK (severity IN ('info', 'warning', 'critical')),
+    source TEXT NOT NULL,
+    message TEXT NOT NULL,
+    details_json TEXT NOT NULL DEFAULT '{}',
+    acknowledged BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS upwork_profiles (
+    id BIGSERIAL PRIMARY KEY,
+    owner_id TEXT NOT NULL UNIQUE,
+    upwork_user_id TEXT NOT NULL DEFAULT '',
+    display_name TEXT NOT NULL DEFAULT '',
+    profile_url TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
+    skills_json TEXT NOT NULL DEFAULT '[]',
+    oauth_state TEXT NOT NULL DEFAULT '',
+    access_token_ref TEXT NOT NULL DEFAULT '',
+    refresh_token_ref TEXT NOT NULL DEFAULT '',
+    token_expires_at TEXT,
+    status TEXT NOT NULL DEFAULT 'disconnected'
+        CHECK (status IN ('disconnected', 'pending_oauth', 'connected', 'error')),
+    last_error TEXT NOT NULL DEFAULT '',
+    last_synced_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS upwork_jobs (
+    id BIGSERIAL PRIMARY KEY,
+    owner_id TEXT NOT NULL,
+    upwork_job_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    job_url TEXT NOT NULL DEFAULT '',
+    budget_text TEXT NOT NULL DEFAULT '',
+    client_country TEXT NOT NULL DEFAULT '',
+    skills_json TEXT NOT NULL DEFAULT '[]',
+    published_at TEXT,
+    status TEXT NOT NULL DEFAULT 'new'
+        CHECK (status IN ('new', 'reviewed', 'converted', 'skipped')),
+    created_at TEXT NOT NULL,
+    UNIQUE(owner_id, upwork_job_id)
+);
+CREATE TABLE IF NOT EXISTS ai_provider_attempts (
+    id BIGSERIAL PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    task TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    utc_day TEXT NOT NULL,
+    status TEXT NOT NULL,
+    input_tokens INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    reserved_usd NUMERIC(12, 6) NOT NULL DEFAULT 0,
+    daily_spend_usd NUMERIC(12, 6) NOT NULL DEFAULT 0,
+    error_code TEXT NOT NULL DEFAULT '',
+    fallback_reason TEXT NOT NULL DEFAULT '',
+    retry_at TEXT,
+    owner_id TEXT,
+    created_at TEXT NOT NULL,
+    completed_at TEXT
+);
+CREATE TABLE IF NOT EXISTS ai_daily_spend (
+    utc_day TEXT PRIMARY KEY,
+    spent_usd NUMERIC(12, 6) NOT NULL DEFAULT 0,
+    reserved_usd NUMERIC(12, 6) NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS ai_provider_state (
+    provider TEXT PRIMARY KEY,
+    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+    cooldown_until TEXT,
+    last_error_code TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_attempts_run_id ON ai_provider_attempts(run_id);
+CREATE INDEX IF NOT EXISTS idx_ai_attempts_created_at ON ai_provider_attempts(created_at);
+CREATE INDEX IF NOT EXISTS idx_suppression_domain ON suppression_list(domain);
+CREATE INDEX IF NOT EXISTS idx_sequence_steps_lead_id ON sequence_steps(lead_id);
+CREATE INDEX IF NOT EXISTS idx_reply_events_lead_id ON reply_events(lead_id);
+CREATE INDEX IF NOT EXISTS idx_domain_checks_domain ON domain_health_checks(domain);
+CREATE INDEX IF NOT EXISTS idx_system_alerts_created_at ON system_alerts(created_at);
+CREATE INDEX IF NOT EXISTS idx_upwork_jobs_owner_id ON upwork_jobs(owner_id);
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS owner_id TEXT;
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS next_eligible_at TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS owner_id TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS next_eligible_at TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS sequence_status TEXT NOT NULL DEFAULT 'idle';
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS last_reply_class TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS last_replied_at TEXT;
+ALTER TABLE evidence ADD COLUMN IF NOT EXISTS owner_id TEXT;
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS owner_id TEXT;
+ALTER TABLE drafts ADD COLUMN IF NOT EXISTS owner_id TEXT;
+"""
+
+
+def _sqlite_table_columns(connection: Any, table: str) -> set[str]:
+    return {
+        row["name"]
+        for row in connection.execute(f"PRAGMA table_info({table})").fetchall()
+    }
+
+
+def migrate_sqlite_schema(connection: Any) -> None:
+    for table in ("companies", "leads", "evidence", "activities", "drafts"):
+        columns = _sqlite_table_columns(connection, table)
+        if "owner_id" not in columns:
+            connection.execute(f"ALTER TABLE {table} ADD COLUMN owner_id TEXT")
+
+    company_columns = _sqlite_table_columns(connection, "companies")
+    if "next_eligible_at" not in company_columns:
+        connection.execute("ALTER TABLE companies ADD COLUMN next_eligible_at TEXT")
+
+    lead_columns = _sqlite_table_columns(connection, "leads")
+    if "next_eligible_at" not in lead_columns:
+        connection.execute("ALTER TABLE leads ADD COLUMN next_eligible_at TEXT")
+    if "sequence_status" not in lead_columns:
+        connection.execute(
+            "ALTER TABLE leads ADD COLUMN sequence_status TEXT NOT NULL DEFAULT 'idle'"
+        )
+    if "last_reply_class" not in lead_columns:
+        connection.execute("ALTER TABLE leads ADD COLUMN last_reply_class TEXT")
+    if "last_replied_at" not in lead_columns:
+        connection.execute("ALTER TABLE leads ADD COLUMN last_replied_at TEXT")
+
+
+migrate_sqlite_owners = migrate_sqlite_schema

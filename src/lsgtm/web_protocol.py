@@ -5,7 +5,7 @@ from urllib.parse import parse_qs, urlsplit
 
 
 MAX_BODY_SIZE = 16_384
-LEAD_ROUTE = re.compile(r"^/api/leads/(\d+)(?:/(evidence|activities|qualification|stage|suppress|drafts))?$")
+LEAD_ROUTE = re.compile(r"^/api/leads/(\d+)(?:/(evidence|activities|qualification|stage|suppress|cooldown|drafts))?$")
 DRAFT_REVIEW_ROUTE = re.compile(r"^/api/drafts/(\d+)/review$")
 CHANNEL_STATUS_ROUTE = re.compile(r"^/api/channels/([a-z0-9_-]+)/status$")
 STATIC_FILES = {

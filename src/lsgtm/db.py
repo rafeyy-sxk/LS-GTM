@@ -1,64 +1,148 @@
 from __future__ import annotations
 
+import os
+import re
 import sqlite3
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
+from typing import Any, Union
+
+from lsgtm.migrations import POSTGRES_SCHEMA, SQLITE_SCHEMA, migrate_sqlite_schema
 
 
-SCHEMA = """
-PRAGMA foreign_keys = ON;
-CREATE TABLE IF NOT EXISTS companies (
-    id INTEGER PRIMARY KEY,
-    name TEXT NOT NULL,
-    domain TEXT UNIQUE,
-    created_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS leads (
-    id INTEGER PRIMARY KEY,
-    company_id INTEGER NOT NULL REFERENCES companies(id),
-    contact_name TEXT NOT NULL,
-    role TEXT NOT NULL DEFAULT '',
-    service_interest TEXT NOT NULL,
-    email TEXT NOT NULL DEFAULT '',
-    stage TEXT NOT NULL DEFAULT 'new',
-    qualification TEXT NOT NULL DEFAULT 'pending',
-    qualification_reason TEXT NOT NULL DEFAULT '',
-    do_not_contact INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS evidence (
-    id INTEGER PRIMARY KEY,
-    lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
-    claim TEXT NOT NULL,
-    source_url TEXT NOT NULL,
-    observed_at TEXT NOT NULL,
-    verified INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS activities (
-    id INTEGER PRIMARY KEY,
-    lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
-    activity_type TEXT NOT NULL,
-    note TEXT NOT NULL,
-    created_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS drafts (
-    id INTEGER PRIMARY KEY,
-    lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
-    channel TEXT NOT NULL,
-    body TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'pending_review',
-    review_note TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL,
-    reviewed_at TEXT
-);
-"""
+DEFAULT_DB_PATH = Path(__file__).resolve().parents[2] / "data" / "lsgtm.sqlite3"
+SCHEMA = SQLITE_SCHEMA
+DatabaseTarget = Union[str, Path]
 
 
-def connect(db_path: str | Path) -> sqlite3.Connection:
-    path = Path(db_path).expanduser()
+class DatabaseError(RuntimeError):
+    pass
+
+
+class _PostgresRow(Mapping[str, object]):
+    def __init__(self, names: tuple[str, ...], values: tuple[object, ...]):
+        self._names = names
+        self._values = values
+        self._lookup = dict(zip(names, values))
+
+    def __getitem__(self, key: str | int) -> object:
+        if isinstance(key, int):
+            return self._values[key]
+        return self._lookup[key]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._names)
+
+    def __len__(self) -> int:
+        return len(self._names)
+
+
+class _PostgresCursor:
+    def __init__(self, cursor: Any, connection: Any, is_insert: bool):
+        self._cursor = cursor
+        self._connection = connection
+        self._is_insert = is_insert
+        description = cursor.description or ()
+        self._names = tuple(column.name for column in description)
+
+    @property
+    def rowcount(self) -> int:
+        return self._cursor.rowcount
+
+    @property
+    def lastrowid(self) -> int | None:
+        if not self._is_insert:
+            return None
+        try:
+            row = self._connection.execute("SELECT LASTVAL()").fetchone()
+        except Exception as error:
+            raise DatabaseError("Could not read the inserted PostgreSQL row ID.") from error
+        return int(row[0]) if row else None
+
+    def _row(self, values: tuple[object, ...] | None) -> _PostgresRow | None:
+        if values is None:
+            return None
+        return _PostgresRow(self._names, values)
+
+    def fetchone(self) -> _PostgresRow | None:
+        return self._row(self._cursor.fetchone())
+
+    def fetchall(self) -> list[_PostgresRow]:
+        return [self._row(row) for row in self._cursor.fetchall()]
+
+    def __iter__(self) -> Iterator[_PostgresRow]:
+        for row in self._cursor:
+            yield self._row(row)
+
+
+class _PostgresConnection:
+    def __init__(self, connection: Any, driver_error: type[BaseException]):
+        self._connection = connection
+        self._driver_error = driver_error
+
+    def execute(self, query: str, parameters: object = ()) -> _PostgresCursor:
+        converted = re.sub(r"\?", "%s", query)
+        try:
+            cursor = self._connection.execute(converted, parameters)
+        except self._driver_error as error:
+            raise DatabaseError("PostgreSQL operation failed.") from error
+        return _PostgresCursor(
+            cursor,
+            self._connection,
+            converted.lstrip().upper().startswith("INSERT"),
+        )
+
+    def commit(self) -> None:
+        try:
+            self._connection.commit()
+        except self._driver_error as error:
+            raise DatabaseError("PostgreSQL transaction could not be committed.") from error
+
+    def rollback(self) -> None:
+        try:
+            self._connection.rollback()
+        except self._driver_error as error:
+            raise DatabaseError("PostgreSQL transaction could not be rolled back.") from error
+
+    def close(self) -> None:
+        self._connection.close()
+
+
+def resolve_database_target(value: str | Path | None = None) -> DatabaseTarget:
+    if value is not None:
+        target = value
+    elif os.environ.get("DATABASE_URL"):
+        target = os.environ["DATABASE_URL"]
+    else:
+        target = os.environ.get("LSGTM_DB_PATH", str(DEFAULT_DB_PATH))
+
+    if isinstance(target, str) and target.startswith("postgres://"):
+        return "postgresql://" + target[len("postgres://") :]
+    if isinstance(target, str) and target.startswith("postgresql+psycopg://"):
+        return "postgresql://" + target[len("postgresql+psycopg://") :]
+    return Path(target).expanduser() if not _is_postgres(target) else str(target)
+
+
+def _is_postgres(target: DatabaseTarget) -> bool:
+    return isinstance(target, str) and target.startswith("postgresql://")
+
+
+def connect(db_target: DatabaseTarget) -> Any:
+    if _is_postgres(db_target):
+        try:
+            import psycopg
+        except ImportError as error:
+            raise DatabaseError(
+                "PostgreSQL DATABASE_URL requires installing the 'postgres' extra."
+            ) from error
+        try:
+            connection = psycopg.connect(db_target)
+        except psycopg.Error as error:
+            raise DatabaseError("Could not connect to the configured PostgreSQL database.") from error
+        return _PostgresConnection(connection, psycopg.Error)
+
+    path = Path(db_target).expanduser()
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path)
     connection.row_factory = sqlite3.Row
@@ -67,8 +151,8 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
 
 
 @contextmanager
-def database(db_path: str | Path) -> Iterator[sqlite3.Connection]:
-    connection = connect(db_path)
+def database(db_target: DatabaseTarget) -> Iterator[Any]:
+    connection = connect(db_target)
     try:
         yield connection
         connection.commit()
@@ -79,9 +163,14 @@ def database(db_path: str | Path) -> Iterator[sqlite3.Connection]:
         connection.close()
 
 
-def initialize_database(db_path: str | Path) -> None:
-    with database(db_path) as connection:
-        connection.execute("BEGIN")
-        for statement in SCHEMA.split(";"):
+def initialize_database(db_target: DatabaseTarget) -> None:
+    postgres = _is_postgres(db_target)
+    with database(db_target) as connection:
+        if not postgres:
+            connection.execute("BEGIN")
+        schema = POSTGRES_SCHEMA if postgres else SCHEMA
+        for statement in schema.split(";"):
             if statement.strip():
                 connection.execute(statement)
+        if not postgres:
+            migrate_sqlite_schema(connection)

@@ -3,7 +3,13 @@ name = "lsgtm"
 version = "0.1.0"
 description = "Local-first GTM and CRM lead pipeline"
 requires-python = ">=3.9"
-dependencies = []
+dependencies = [
+    "Jinja2>=3.1,<4",
+    "python-dotenv>=1.0,<2",
+]
+
+[project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.2,<4"]
 
 [project.scripts]
 lsgtm = "lsgtm.cli:main"

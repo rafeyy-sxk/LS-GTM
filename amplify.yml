@@ -1,0 +1,12 @@
+version: 1
+frontend:
+  phases:
+    build:
+      commands:
+        - echo "Using static frontend in src/lsgtm/static"
+  artifacts:
+    baseDirectory: src/lsgtm/static
+    files:
+      - '**/*'
+  cache:
+    paths: []

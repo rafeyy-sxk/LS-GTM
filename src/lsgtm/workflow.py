@@ -6,6 +6,7 @@ from lsgtm.assist import generate_ollama_draft
 from lsgtm.channels import CHANNEL_IDS as CHANNELS
 from lsgtm.db import database
 from lsgtm.repository import get_lead, now
+from lsgtm.safeguards import is_suppressed
 
 
 ALLOWED_STAGES = {"new", "researching", "qualified", "proposal", "won", "lost"}
@@ -85,7 +86,11 @@ def create_outreach_draft(
     if channel not in CHANNELS:
         raise ValueError(f"Unsupported draft channel: {channel}.")
     lead = get_lead(db_path, lead_id)
-    if lead["do_not_contact"]:
+    if lead["do_not_contact"] or is_suppressed(
+        db_path,
+        email=str(lead.get("email") or ""),
+        domain=str(lead.get("company_domain") or ""),
+    ):
         raise ValueError("This lead is marked do-not-contact; draft creation is blocked.")
     if lead["qualification"] != "qualified" or lead["stage"] not in {"qualified", "proposal"}:
         raise ValueError("Qualify this lead before creating an outreach draft.")

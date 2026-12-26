@@ -190,7 +190,7 @@ def add_evidence(
             """INSERT INTO evidence
                (lead_id, claim, source_url, observed_at, verified, created_at)
                VALUES (?, ?, ?, ?, ?, ?)""",
-            (lead_id, claim.strip(), clean_source_url, observed_at.strip(), int(verified), now()),
+            (lead_id, claim.strip(), clean_source_url, observed_at.strip(), verified, now()),
         )
         return int(cursor.lastrowid)
 
@@ -240,7 +240,7 @@ def list_leads(db_path: str | Path) -> list[dict[str, object]]:
 def list_companies(db_path: str | Path) -> list[dict[str, object]]:
     with database(db_path) as connection:
         rows = connection.execute(
-            "SELECT * FROM companies ORDER BY name COLLATE NOCASE"
+            "SELECT * FROM companies ORDER BY LOWER(name), name"
         ).fetchall()
         return [dict(row) for row in rows]
 
@@ -266,8 +266,8 @@ def search_leads(
         parameters.append(qualification)
     if query.strip():
         conditions.append(
-            """(companies.name LIKE ? OR leads.contact_name LIKE ?
-               OR leads.role LIKE ? OR leads.email LIKE ?)"""
+            """(LOWER(companies.name) LIKE LOWER(?) OR LOWER(leads.contact_name) LIKE LOWER(?)
+               OR LOWER(leads.role) LIKE LOWER(?) OR LOWER(leads.email) LIKE LOWER(?))"""
         )
         search_pattern = f"%{query.strip()}%"
         parameters.extend([search_pattern] * 4)
@@ -314,11 +314,19 @@ def dashboard_summary(db_path: str | Path) -> dict[str, object]:
         pending_drafts = connection.execute(
             "SELECT COUNT(*) FROM drafts WHERE status = 'pending_review'"
         ).fetchone()[0]
+        suppressed_count = connection.execute(
+            "SELECT COUNT(*) FROM suppression_list"
+        ).fetchone()[0]
+        active_alerts = connection.execute(
+            "SELECT COUNT(*) FROM system_alerts WHERE acknowledged = 0"
+        ).fetchone()[0]
     return {
         "lead_count": lead_count,
         "company_count": company_count,
         "stage_counts": stage_counts,
         "pending_drafts": pending_drafts,
+        "suppressed_count": suppressed_count,
+        "active_alerts": active_alerts,
     }
 
 
@@ -326,7 +334,7 @@ def set_do_not_contact(db_path: str | Path, lead_id: int, suppressed: bool) -> N
     with database(db_path) as connection:
         cursor = connection.execute(
             "UPDATE leads SET do_not_contact = ?, updated_at = ? WHERE id = ?",
-            (int(suppressed), now(), lead_id),
+            (suppressed, now(), lead_id),
         )
         if cursor.rowcount == 0:
             raise ValueError(f"Lead {lead_id} was not found.")

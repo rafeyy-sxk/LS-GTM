@@ -8,8 +8,28 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from lsgtm.ai_telemetry import AiTelemetryStore
 from lsgtm.channels import get_channel_status, list_channel_statuses
-from lsgtm.db import initialize_database
+from lsgtm.controls import get_controls, list_alerts, update_controls
+from lsgtm.db import DatabaseError, DatabaseTarget, initialize_database, resolve_database_target
+from lsgtm.safeguards import (
+    add_suppression,
+    apply_reaudit_cooldown,
+    check_cost_circuit_breaker,
+    check_discovery_eligibility,
+    handle_reply_event,
+    list_sending_domains,
+    list_suppressions,
+    run_domain_deliverability_checks,
+    upsert_sending_domain,
+)
+from lsgtm.upwork import (
+    build_authorization_url,
+    complete_oauth_callback,
+    disconnect_upwork,
+    get_upwork_status,
+    list_upwork_jobs,
+)
 from lsgtm.repository import (
     add_activity,
     add_evidence,
@@ -50,11 +70,11 @@ class DashboardServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
-    def __init__(self, db_path: str | Path, host: str, port: int):
+    def __init__(self, db_path: DatabaseTarget, host: str, port: int):
         if host != "127.0.0.1":
             raise ValueError("The personal dashboard can only bind to 127.0.0.1.")
-        initialize_database(db_path)
-        self.db_path = Path(db_path).expanduser()
+        self.db_path = resolve_database_target(db_path)
+        initialize_database(self.db_path)
         self.csrf_token = secrets.token_urlsafe(32)
         super().__init__((host, port), DashboardHandler)
 
@@ -129,6 +149,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
             raise ValueError("Request body must be a JSON object.")
         return payload
 
+    def _owner_id(self) -> str:
+        # Local single-user dashboard uses a fixed owner scope.
+        # In AWS Lambda/API Gateway, derive owner_id from Cognito JWT `sub` claim (never req.body).
+        return "local"
+
     def do_GET(self) -> None:
         if not self._host_is_local():
             self._error(HTTPStatus.FORBIDDEN, "Only the local dashboard host is allowed.")
@@ -167,7 +192,57 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     self._json(HTTPStatus.OK, status)
                 return
             if path == "/api/summary":
-                self._json(HTTPStatus.OK, dashboard_summary(self.server.db_path))
+                summary = dashboard_summary(self.server.db_path)
+                summary["controls"] = get_controls(self.server.db_path)
+                summary["budget"] = check_cost_circuit_breaker(self.server.db_path)
+                summary["alerts"] = list_alerts(self.server.db_path, limit=10)
+                self._json(HTTPStatus.OK, summary)
+                return
+            if path == "/api/controls":
+                self._json(HTTPStatus.OK, get_controls(self.server.db_path))
+                return
+            if path == "/api/alerts":
+                unack = query_text(query, "unacknowledged") == "true"
+                self._json(
+                    HTTPStatus.OK,
+                    list_alerts(self.server.db_path, unacknowledged_only=unack, limit=50),
+                )
+                return
+            if path == "/api/suppression":
+                self._json(HTTPStatus.OK, list_suppressions(self.server.db_path, limit=100))
+                return
+            if path == "/api/domains":
+                self._json(HTTPStatus.OK, list_sending_domains(self.server.db_path))
+                return
+            if path == "/api/integrations/upwork/status":
+                self._json(
+                    HTTPStatus.OK,
+                    get_upwork_status(self.server.db_path, self._owner_id()),
+                )
+                return
+            if path == "/api/integrations/upwork/jobs":
+                status_filter = query_text(query, "status")
+                self._json(
+                    HTTPStatus.OK,
+                    list_upwork_jobs(
+                        self.server.db_path, self._owner_id(), status=status_filter
+                    ),
+                )
+                return
+            if path == "/api/discovery/eligibility":
+                domain = query_text(query, "domain")
+                email = query_text(query, "email")
+                self._json(
+                    HTTPStatus.OK,
+                    check_discovery_eligibility(
+                        self.server.db_path, domain=domain, email=email
+                    ),
+                )
+                return
+            if path == "/api/ai/usage":
+                usage = AiTelemetryStore(self.server.db_path).usage_summary()
+                usage["budget"] = check_cost_circuit_breaker(self.server.db_path)
+                self._json(HTTPStatus.OK, usage)
                 return
             if path == "/api/leads":
                 page = query_int(query, "page", 1)
@@ -206,10 +281,32 @@ class DashboardHandler(BaseHTTPRequestHandler):
             status = HTTPStatus.NOT_FOUND if "was not found" in str(error) else HTTPStatus.BAD_REQUEST
             self._error(status, str(error))
             return
-        except sqlite3.Error:
+        except (sqlite3.Error, DatabaseError):
             self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "The local database operation failed.")
             return
         self._error(HTTPStatus.NOT_FOUND, "Route not found.")
+
+    def do_PATCH(self) -> None:
+        if not self._host_is_local() or not self._origin_is_local():
+            self._error(HTTPStatus.FORBIDDEN, "Only same-origin local requests are allowed.")
+            return
+        if self.headers.get("X-LSGTM-CSRF", "") != self.server.csrf_token:
+            self._error(HTTPStatus.FORBIDDEN, "The local request token is missing or invalid.")
+            return
+        try:
+            payload = self._read_json()
+            path, _ = parse_path_and_query(self.path)
+            if path == "/api/controls":
+                self._json(HTTPStatus.OK, update_controls(self.server.db_path, payload))
+                return
+            self._error(HTTPStatus.NOT_FOUND, "Route not found.")
+        except RequestBodyTooLarge as error:
+            self.close_connection = True
+            self._error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, str(error))
+        except ValueError as error:
+            self._error(HTTPStatus.BAD_REQUEST, str(error))
+        except (sqlite3.Error, DatabaseError):
+            self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "The local database operation failed.")
 
     def do_POST(self) -> None:
         if not self._host_is_local() or not self._origin_is_local():
@@ -228,12 +325,97 @@ class DashboardHandler(BaseHTTPRequestHandler):
         except ValueError as error:
             status = HTTPStatus.NOT_FOUND if "was not found" in str(error) else HTTPStatus.BAD_REQUEST
             self._error(status, str(error))
-        except sqlite3.Error:
+        except (sqlite3.Error, DatabaseError):
             self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "The local database operation failed.")
         except OSError:
             self._error(HTTPStatus.BAD_REQUEST, "The local model service could not be reached.")
 
     def _dispatch_post(self, path: str, payload: dict[str, object]) -> None:
+        if path == "/api/webhooks/reply":
+            is_hard_bounce = payload.get("is_hard_bounce", False)
+            if not isinstance(is_hard_bounce, bool):
+                raise ValueError("is_hard_bounce must be true or false.")
+            lead_id_raw = payload.get("lead_id")
+            lead_id: int | None = None
+            if lead_id_raw is not None:
+                if isinstance(lead_id_raw, bool) or not isinstance(lead_id_raw, int):
+                    raise ValueError("lead_id must be a whole number.")
+                lead_id = lead_id_raw
+            result = handle_reply_event(
+                self.server.db_path,
+                sender_email=self._string(payload, "sender_email"),
+                subject=self._string(payload, "subject", required=False),
+                body=self._string(payload, "body", required=False),
+                lead_id=lead_id,
+                event_type=self._string(payload, "event_type", required=False) or "reply",
+                is_hard_bounce=is_hard_bounce,
+            )
+            self._json(HTTPStatus.OK, result)
+            return
+
+        if path == "/api/suppression":
+            suppression_id = add_suppression(
+                self.server.db_path,
+                email=self._string(payload, "email", required=False),
+                domain=self._string(payload, "domain", required=False),
+                reason=self._string(payload, "reason", required=False) or "MANUAL",
+                detail=self._string(payload, "detail", required=False),
+            )
+            self._json(HTTPStatus.CREATED, {"suppression_id": suppression_id})
+            return
+
+        if path == "/api/domains":
+            sent_count = payload.get("sent_count", 0)
+            bounce_count = payload.get("bounce_count", 0)
+            if isinstance(sent_count, bool) or not isinstance(sent_count, int):
+                raise ValueError("sent_count must be a whole number.")
+            if isinstance(bounce_count, bool) or not isinstance(bounce_count, int):
+                raise ValueError("bounce_count must be a whole number.")
+            record = upsert_sending_domain(
+                self.server.db_path,
+                self._string(payload, "domain"),
+                dkim_selector=self._string(payload, "dkim_selector", required=False) or "default",
+                sent_count=sent_count,
+                bounce_count=bounce_count,
+            )
+            self._json(HTTPStatus.OK, record)
+            return
+
+        if path == "/api/domains/check":
+            self._json(
+                HTTPStatus.OK,
+                run_domain_deliverability_checks(self.server.db_path),
+            )
+            return
+
+        if path == "/api/budget/check":
+            self._json(HTTPStatus.OK, check_cost_circuit_breaker(self.server.db_path))
+            return
+
+        if path == "/api/integrations/upwork/connect":
+            self._json(
+                HTTPStatus.OK,
+                build_authorization_url(self.server.db_path, self._owner_id()),
+            )
+            return
+
+        if path == "/api/integrations/upwork/callback":
+            result = complete_oauth_callback(
+                self.server.db_path,
+                self._owner_id(),
+                code=self._string(payload, "code"),
+                state=self._string(payload, "state"),
+            )
+            self._json(HTTPStatus.OK, result)
+            return
+
+        if path == "/api/integrations/upwork/disconnect":
+            self._json(
+                HTTPStatus.OK,
+                disconnect_upwork(self.server.db_path, self._owner_id()),
+            )
+            return
+
         if path == "/api/leads":
             company_id, lead_id = add_lead_with_company(
                 self.server.db_path,
@@ -303,6 +485,23 @@ class DashboardHandler(BaseHTTPRequestHandler):
         elif action == "suppress":
             set_do_not_contact(self.server.db_path, lead_id, True)
             self._json(HTTPStatus.OK, {"lead_id": lead_id, "do_not_contact": True})
+        elif action == "cooldown":
+            days_raw = payload.get("days")
+            days: int | None = None
+            if days_raw is not None:
+                if isinstance(days_raw, bool) or not isinstance(days_raw, int):
+                    raise ValueError("days must be a whole number.")
+                days = days_raw
+            next_eligible = apply_reaudit_cooldown(
+                self.server.db_path,
+                lead_id=lead_id,
+                days=days,
+                reason=self._string(payload, "reason", required=False),
+            )
+            self._json(
+                HTTPStatus.OK,
+                {"lead_id": lead_id, "next_eligible_at": next_eligible},
+            )
         elif action == "drafts":
             channel = self._string(payload, "channel")
             model = self._string(payload, "ollama_model", required=False)
@@ -311,6 +510,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
 
 def create_dashboard_server(
-    db_path: str | Path, host: str = "127.0.0.1", port: int = 8765
+    db_path: DatabaseTarget, host: str = "127.0.0.1", port: int = 8765
 ) -> DashboardServer:
     return DashboardServer(db_path, host, port)

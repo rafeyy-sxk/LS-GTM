@@ -2,12 +2,10 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sqlite3
 import sys
-from pathlib import Path
 
-from lsgtm.db import initialize_database
+from lsgtm.db import DatabaseError, initialize_database, resolve_database_target
 from lsgtm.repository import (
     add_activity,
     add_company,
@@ -30,9 +28,6 @@ from lsgtm.workflow import (
 from lsgtm.web import create_dashboard_server
 
 
-DEFAULT_DB = Path(__file__).resolve().parents[2] / "data" / "lsgtm.sqlite3"
-
-
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="lsgtm",
@@ -40,8 +35,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--db",
-        default=os.environ.get("LSGTM_DB_PATH", str(DEFAULT_DB)),
-        help="SQLite database path (default: LS-GTM/data/lsgtm.sqlite3)",
+        default=None,
+        help="Database path or PostgreSQL URL (defaults to DATABASE_URL, then SQLite)",
     )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("init", help="Create the local CRM database")
@@ -114,7 +109,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def run_command(args: argparse.Namespace) -> object:
-    db_path = Path(args.db).expanduser()
+    db_path = resolve_database_target(args.db)
     initialize_database(db_path)
 
     if args.command == "init":
@@ -178,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "serve":
         try:
             server = create_dashboard_server(args.db, args.host, args.port)
-        except (ValueError, sqlite3.Error, OSError) as error:
+        except (ValueError, DatabaseError, sqlite3.Error, OSError) as error:
             print(f"Error: {error}", file=sys.stderr)
             return 1
         print(
@@ -194,7 +189,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     try:
         result = run_command(args)
-    except (ValueError, sqlite3.Error, OSError) as error:
+    except (ValueError, DatabaseError, sqlite3.Error, OSError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
     print(json.dumps(result, indent=2, default=str))
