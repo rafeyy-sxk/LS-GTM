@@ -28,7 +28,7 @@ export default function SignalsPage() {
             <a className="font-medium hover:underline" href={row.original.source_url} target="_blank" rel="noreferrer">
               {row.original.title}
             </a>
-            <div className="text-xs uppercase text-[var(--muted)]">{row.original.source}</div>
+            <div className="text-xs uppercase text-muted-foreground">{row.original.source}</div>
           </div>
         ),
       },
@@ -73,7 +73,7 @@ export default function SignalsPage() {
               Convert to lead
             </button>
           ) : (
-            <span className="text-[var(--muted)]">—</span>
+            <span className="text-muted-foreground">—</span>
           ),
       },
     ],
@@ -83,10 +83,10 @@ export default function SignalsPage() {
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">Signals</h1>
+        <h1 className="page-title">Signals</h1>
         <div className="flex gap-2 text-sm">
           {["hackernews", "reddit", "upwork", "csv"].map((source) => (
-            <a key={source} className="rounded-full border border-[var(--border)] px-3 py-1 capitalize" href={`/sources/${source}`}>{source}</a>
+            <a key={source} className="rounded-full border border-border px-3 py-1 capitalize" href={`/sources/${source}`}>{source}</a>
           ))}
         </div>
       </div>

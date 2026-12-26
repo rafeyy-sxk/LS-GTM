@@ -36,11 +36,11 @@ export function DataTable<T>({ columns, data }: { columns: ColumnDef<T, unknown>
         onChange={(event) => setFilter(event.target.value)}
         placeholder="Filter rows"
         aria-label="Filter rows"
-        className="mb-3 w-full max-w-sm rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm"
+        className="mb-3 w-full max-w-sm rounded-xl border border-border bg-card px-3 py-2 text-sm"
       />
-      <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)]">
+      <div className="overflow-auto rounded-2xl border border-border bg-card">
         <table className="w-full text-left text-sm">
-          <thead className="bg-black/[0.03] text-xs uppercase tracking-wide text-[var(--muted)] dark:bg-white/[0.03]">
+          <thead className="sticky top-0 bg-muted text-xs uppercase tracking-wide text-muted-foreground">
             {table.getHeaderGroups().map((group) => (
               <tr key={group.id}>
                 {group.headers.map((header) => (
@@ -56,13 +56,13 @@ export function DataTable<T>({ columns, data }: { columns: ColumnDef<T, unknown>
           <tbody>
             {table.getRowModel().rows.length === 0 && (
               <tr>
-                <td className="px-4 py-10 text-center text-[var(--muted)]" colSpan={columns.length}>
+                <td className="px-4 py-10 text-center text-muted-foreground" colSpan={columns.length}>
                   Nothing here yet. Pull signals or add a lead to get started.
                 </td>
               </tr>
             )}
             {table.getRowModel().rows.map((row) => (
-              <tr key={row.id} className="border-t border-[var(--border)] hover:bg-black/[0.02] dark:hover:bg-white/[0.03]">
+              <tr key={row.id} className="border-t border-border hover:bg-black/[0.02] dark:hover:bg-white/[0.03]">
                 {row.getVisibleCells().map((cell) => (
                   <td key={cell.id} className="px-4 py-3 align-top">
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -74,7 +74,7 @@ export function DataTable<T>({ columns, data }: { columns: ColumnDef<T, unknown>
         </table>
       </div>
       <div className="mt-3 flex items-center justify-between text-sm">
-        <span className="text-[var(--muted)]">
+        <span className="text-muted-foreground">
           Page {table.getState().pagination.pageIndex + 1} of {table.getPageCount() || 1}
         </span>
         <div className="flex gap-2">

@@ -46,14 +46,31 @@ function authHeaders(): HeadersInit {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+let csrfToken = "";
+
+async function ensureCsrf() {
+  if (typeof window === "undefined" || csrfToken) return csrfToken;
+  try {
+    const response = await fetch("/api/csrf", { headers: { Accept: "application/json" } });
+    if (!response.ok) return "";
+    const payload = (await response.json()) as { csrf?: string };
+    csrfToken = payload.csrf || "";
+  } catch {
+    csrfToken = "";
+  }
+  return csrfToken;
+}
+
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers);
   headers.set("Accept", "application/json");
   const auth = authHeaders();
   if ("Authorization" in auth) headers.set("Authorization", String(auth.Authorization));
   if (options.body) headers.set("Content-Type", "application/json");
-  const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content");
-  if (csrf && options.method && options.method !== "GET") headers.set("X-LSGTM-CSRF", csrf);
+  if (options.method && options.method !== "GET") {
+    const csrf = (await ensureCsrf()) || document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
+    if (csrf) headers.set("X-LSGTM-CSRF", csrf);
+  }
   const response = await fetch(path, { ...options, headers });
   const payload = await response.json();
   if (!response.ok) throw new Error(payload.error || `Request failed (${response.status})`);

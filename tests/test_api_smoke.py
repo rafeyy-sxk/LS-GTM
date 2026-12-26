@@ -80,6 +80,18 @@ class ApiSmokeTests(unittest.TestCase):
             "/api/leads",
             "/api/drafts",
             "/api/discovery/eligibility?domain=example.com",
+            "/api/services",
+            "/api/intent-signals",
+            "/api/qualified",
+            "/api/pricing",
+            "/api/linkedin/tasks",
+            "/api/calls",
+            "/api/demand",
+            "/api/communities",
+            "/api/niches",
+            "/api/demand-radar",
+            "/api/presets",
+            "/api/motions",
         ):
             status, _payload = self.json(path)
             self.assertEqual(status, 200, path)

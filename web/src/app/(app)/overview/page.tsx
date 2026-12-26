@@ -1,189 +1,140 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import { Card, Skeleton } from "@/components/ui";
-import { CountUp } from "@/components/count-up";
-import { LazyScene } from "@/components/lazy-scene";
-import { api } from "@/lib/api";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { motion } from "framer-motion";
+import { Card, PageHeader, Pill, Skeleton } from "@/components/ui";
+import { CountUp } from "@/components/count-up";
+import { HuntWizard } from "@/components/hunt-wizard";
+import { LazyScene } from "@/components/lazy-scene";
+import { MeshGradient } from "@/components/mesh-gradient";
+import { api } from "@/lib/api";
 
 type Analytics = {
   kpis: Record<string, number>;
-  days: string[];
-  sparklines: { signals: number[]; sends: number[] };
   funnel: { label: string; value: number }[];
-  signals_by_source: Record<string, number[]>;
-  stages: Record<string, number>;
-  sentiment: Record<string, number>;
-  send_gauge: { sent_today: number; cap: number };
-  activity: { contact_name: string; activity_type: string; note: string; created_at: string }[];
+  activity: { contact_name: string; activity_type: string; note: string }[];
+  sparklines: { signals: number[]; sends: number[] };
 };
+type Qualified = { id: number; company_name: string; company_domain?: string; score: number; service_interest: string; breakdown?: { close_likelihood?: string } };
+type Niche = { id: string; name: string; demand_score: number };
+type HuntStatus = { settings: { onboarded: boolean }; qualified: Qualified[] };
 
-const COLORS = ["#0f766e", "#0369a1", "#b45309", "#7c3aed", "#be123c", "#334155"];
+const KPI_TONES = ["kpi-pink", "kpi-orange", "kpi-violet", "kpi-cyan", "kpi-lime", "kpi-blue"];
 
 export default function OverviewPage() {
   const [data, setData] = useState<Analytics | null>(null);
-  const [range, setRange] = useState(14);
+  const [qualified, setQualified] = useState<Qualified[]>([]);
+  const [niches, setNiches] = useState<Niche[]>([]);
+  const [hunt, setHunt] = useState<HuntStatus | null>(null);
 
   useEffect(() => {
     api<Analytics>("/api/analytics").then(setData).catch(() => setData(null));
+    api<Qualified[]>("/api/qualified").then(setQualified).catch(() => setQualified([]));
+    api<Niche[]>("/api/demand-radar").then(setNiches).catch(() => setNiches([]));
+    api<HuntStatus>("/api/hunt").then(setHunt).catch(() => setHunt(null));
   }, []);
 
-  if (!data) {
-    return (
-      <div className="grid gap-4 md:grid-cols-4">
-        {Array.from({ length: 4 }).map((_, index) => (
-          <Skeleton key={index} className="h-28" />
-        ))}
-      </div>
-    );
-  }
+  if (!data) return <div className="grid gap-4 md:grid-cols-3">{Array.from({ length: 6 }).map((_, index) => <Skeleton key={index} className="h-28" />)}</div>;
 
-  const start = Math.max(0, data.days.length - range);
-  const sourceSeries = data.days.slice(start).map((day, index) => {
-    const row: Record<string, string | number> = { day: day.slice(5) };
-    for (const [source, values] of Object.entries(data.signals_by_source)) row[source] = values[start + index] || 0;
-    return row;
-  });
-  const stageData = Object.entries(data.stages).map(([name, value]) => ({ name, value }));
-  const sentimentData = Object.entries(data.sentiment).map(([name, value]) => ({ name, value }));
-  const gauge = Math.min(100, Math.round((data.send_gauge.sent_today / Math.max(data.send_gauge.cap, 1)) * 100));
+  const hot = qualified.filter((lead) => lead.score >= 90).length;
+  const kpis = [
+    ["Qualified leads", qualified.length],
+    ["Proof-backed issues", data.kpis.signals || 0],
+    ["Drafts awaiting approval", data.kpis.pending_drafts || 0],
+    ["Replies", data.kpis.replies || 0],
+    ["Meetings booked", data.funnel.find((item) => item.label.toLowerCase().includes("meet"))?.value || 0],
+    ["Pipeline value", (qualified.length || 0) * 6000],
+  ] as const;
 
   return (
-    <div>
-      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Overview</h1>
-          <p className="text-sm text-[var(--muted)]">Live pipeline health from signals, leads, sends, and replies. Press ⌘K to jump.</p>
+    <div className="grid gap-5">
+      <PageHeader title="Overview" description={data ? undefined : ""} />
+      <motion.section initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="relative overflow-hidden rounded-[28px] p-6 text-white md:p-8">
+        <MeshGradient className="absolute inset-0" />
+        <div className="relative z-10">
+          <p className="text-xs uppercase tracking-[0.18em] text-white/80">Command center</p>
+          <h2 className="font-display mt-2 text-4xl md:text-5xl">{qualified.length} qualified leads ready, {hot} hot</h2>
+          <p className="mt-3 max-w-2xl text-sm text-white/90">Start a hunt to pull public pain, hiring, and RFP signals. Only proof-backed leads stay qualified.</p>
         </div>
-        <label className="text-sm">
-          Date range
-          <select className="ml-2 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2 py-1" value={range} onChange={(event) => setRange(Number(event.target.value))}>
-            <option value={7}>Last 7 days</option>
-            <option value={14}>Last 14 days</option>
-          </select>
-        </label>
-      </div>
-      <div className="mb-4">
-        <LazyScene points={data.kpis.signals} />
-      </div>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {[
-          ["Signals", data.kpis.signals, data.sparklines.signals],
-          ["Qualified", data.kpis.qualified_signals, data.sparklines.signals],
-          ["Leads", data.kpis.leads, data.sparklines.sends],
-          ["Replies", data.kpis.replies, data.sparklines.sends],
-        ].map(([label, value, series]) => (
-          <motion.div key={String(label)} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
-          <Card>
-            <div className="text-sm text-[var(--muted)]">{label}</div>
-            <div className="mt-1 text-3xl font-semibold"><CountUp value={value as number} /></div>
-            <div className="mt-3 h-10">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={(series as number[]).map((point, index) => ({ index, point }))}>
-                  <Area dataKey="point" stroke="#0f766e" fill="#99f6e4" />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          </Card>
+      </motion.section>
+
+      {(!hunt?.settings.onboarded || qualified.length === 0) && <HuntWizard />}
+
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {kpis.map(([label, value], index) => (
+          <motion.div key={label} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * 0.04, type: "spring" }}>
+            <Card className={KPI_TONES[index]}>
+              <div className="text-sm text-muted-foreground">{label}</div>
+              <div className="mt-1 font-display text-4xl tabular-nums"><CountUp value={Number(value)} /></div>
+              <div className="mt-3 h-10">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={(data.sparklines.signals || []).map((point, pointIndex) => ({ pointIndex, point }))}>
+                    <Area dataKey="point" stroke="#db2777" fill="#fb923c" fillOpacity={0.35} />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </Card>
           </motion.div>
         ))}
       </div>
 
-      <div className="mt-4 grid gap-4 xl:grid-cols-2">
+      <div className="grid gap-4 xl:grid-cols-[1.1fr_0.9fr]">
         <Card>
-          <h2 className="mb-3 text-sm font-semibold">Pipeline funnel</h2>
-          <div className="h-64">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="font-display text-2xl">Hot leads</h2>
+            <Link href="/qualified" className="text-sm text-fuchsia-600">View all</Link>
+          </div>
+          <div className="grid gap-2">
+            {qualified.length === 0 && <p className="text-sm text-muted-foreground">No qualified leads yet. Run a hunt to fill this list.</p>}
+            {qualified.slice(0, 5).map((lead) => (
+              <Link key={lead.id} href={`/dossier/${lead.id}`} className="flex items-center gap-3 rounded-xl border border-border px-3 py-2 hover:bg-muted">
+                {lead.company_domain ? <img src={`https://www.google.com/s2/favicons?domain=${lead.company_domain}&sz=64`} alt="" className="h-8 w-8 rounded-lg bg-white" /> : <div className="grid h-8 w-8 place-items-center rounded-lg bg-fuchsia-100 text-xs">{lead.company_name.slice(0, 2)}</div>}
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-medium">{lead.company_name}</div>
+                  <div className="truncate text-xs text-muted-foreground">{lead.service_interest}</div>
+                </div>
+                <Pill tone="green">{lead.score}</Pill>
+                <Pill tone="amber">{lead.breakdown?.close_likelihood || "Medium"}</Pill>
+              </Link>
+            ))}
+          </div>
+        </Card>
+        <Card>
+          <h2 className="font-display mb-3 text-2xl">Demand Radar</h2>
+          <div className="h-56">
+            <ResponsiveContainer>
+              <BarChart data={niches.slice(0, 6).map((niche) => ({ name: niche.name.split(" ")[0], value: niche.demand_score }))}>
+                <CartesianGrid strokeDasharray="3 3" />
+                <XAxis dataKey="name" />
+                <YAxis />
+                <Tooltip />
+                <Bar dataKey="value" fill="#8b5cf6" radius={[8, 8, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </Card>
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-[1fr_280px]">
+        <Card>
+          <h2 className="font-display mb-3 text-2xl">Funnel</h2>
+          <div className="h-56">
             <ResponsiveContainer>
               <BarChart data={data.funnel}>
                 <CartesianGrid strokeDasharray="3 3" />
                 <XAxis dataKey="label" />
                 <YAxis allowDecimals={false} />
                 <Tooltip />
-                <Bar dataKey="value" fill="#0f766e" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="value" fill="#f97316" radius={[8, 8, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </Card>
         <Card>
-          <h2 className="mb-3 text-sm font-semibold">Signals over time by source</h2>
-          <div className="h-64">
-            <ResponsiveContainer>
-              <AreaChart data={sourceSeries}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="day" />
-                <YAxis allowDecimals={false} />
-                <Tooltip />
-                {Object.keys(data.signals_by_source).map((source, index) => (
-                  <Area key={source} dataKey={source} stackId="1" stroke={COLORS[index % COLORS.length]} fill={COLORS[index % COLORS.length]} />
-                ))}
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </Card>
-        <Card>
-          <h2 className="mb-3 text-sm font-semibold">Lead stages</h2>
-          <div className="h-64">
-            <ResponsiveContainer>
-              <PieChart>
-                <Pie data={stageData} dataKey="value" nameKey="name" innerRadius={55} outerRadius={85}>
-                  {stageData.map((entry, index) => (
-                    <Cell key={entry.name} fill={COLORS[index % COLORS.length]} />
-                  ))}
-                </Pie>
-                <Tooltip />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-        </Card>
-        <Card>
-          <h2 className="mb-3 text-sm font-semibold">Reply sentiment</h2>
-          <div className="h-64">
-            <ResponsiveContainer>
-              <BarChart data={sentimentData}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="name" />
-                <YAxis allowDecimals={false} />
-                <Tooltip />
-                <Bar dataKey="value" fill="#0369a1" radius={[8, 8, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </Card>
-      </div>
-
-      <div className="mt-4 grid gap-4 xl:grid-cols-[280px_1fr]">
-        <Card>
-          <h2 className="text-sm font-semibold">Sends today vs cap</h2>
-          <div className="mt-4 text-3xl font-semibold">{data.send_gauge.sent_today} / {data.send_gauge.cap}</div>
-          <div className="mt-3 h-3 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
-            <div className="h-full bg-teal-600" style={{ width: `${gauge}%` }} />
-          </div>
-        </Card>
-        <Card>
-          <h2 className="mb-3 text-sm font-semibold">Recent activity</h2>
-          <ul className="grid gap-2 text-sm">
-            {data.activity.length === 0 && <li className="text-[var(--muted)]">No activity yet.</li>}
-            {data.activity.map((item, index) => (
-              <li key={index} className="rounded-xl border border-[var(--border)] px-3 py-2">
-                <span className="font-medium">{item.contact_name}</span> · {item.activity_type} · {item.note}
-              </li>
-            ))}
-          </ul>
+          <h2 className="font-display mb-3 text-2xl">Signal origins</h2>
+          <LazyScene points={18} />
         </Card>
       </div>
     </div>

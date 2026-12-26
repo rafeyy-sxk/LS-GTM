@@ -21,7 +21,7 @@ export default function ChannelsPage() {
               <h2 className="font-semibold">{channel.label}</h2>
               <Pill>{channel.status}</Pill>
             </div>
-            <p className="mt-2 text-sm text-[var(--muted)]">{channel.protocol || "Official API only"}</p>
+            <p className="mt-2 text-sm text-muted-foreground">{channel.protocol || "Official API only"}</p>
           </Card>
         ))}
       </div>

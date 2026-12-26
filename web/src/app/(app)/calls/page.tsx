@@ -18,7 +18,7 @@ export default function CallsPage() {
   return (
     <div>
       <div className="mb-4 flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Call list</h1>
+        <h1 className="page-title">Call list</h1>
         <button className={cnButton("primary")} type="button" onClick={async () => { await api("/api/calls/build", { method: "POST", body: "{}" }); await refresh(); }}>
           Build today’s list
         </button>

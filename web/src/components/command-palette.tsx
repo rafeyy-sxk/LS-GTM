@@ -6,13 +6,15 @@ import { useEffect, useState } from "react";
 
 const ITEMS = [
   ["Overview", "/overview"],
+  ["Demand Radar", "/demand"],
   ["Signals", "/signals"],
-  ["Leads", "/leads"],
-  ["Pipeline board", "/pipeline"],
-  ["Outreach queue", "/outreach"],
+  ["Communities", "/communities"],
+  ["Qualified", "/qualified"],
+  ["Dossiers", "/dossiers"],
+  ["Pipeline", "/pipeline"],
+  ["Drafts", "/outreach"],
   ["Replies", "/replies"],
   ["Settings", "/settings"],
-  ["Login", "/login"],
 ];
 
 export function CommandPalette() {
@@ -33,13 +35,13 @@ export function CommandPalette() {
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-40 bg-black/40 p-4" onClick={() => setOpen(false)}>
-      <Command className="mx-auto mt-24 max-w-lg overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-2xl" onClick={(event) => event.stopPropagation()}>
-        <Command.Input placeholder="Jump to a view…" className="w-full border-b border-[var(--border)] bg-transparent px-4 py-3 text-sm outline-none" />
+      <Command className="mx-auto mt-24 max-w-lg overflow-hidden rounded-2xl border border-border bg-card shadow-2xl" onClick={(event) => event.stopPropagation()}>
+        <Command.Input placeholder="Jump to a view…" className="w-full border-b border-border bg-transparent px-4 py-3 text-sm outline-none" />
         <Command.List className="max-h-72 overflow-auto p-2">
           {ITEMS.map(([label, href]) => (
             <Command.Item
               key={href}
-              className="cursor-pointer rounded-lg px-3 py-2 text-sm aria-selected:bg-teal-700 aria-selected:text-white"
+              className="cursor-pointer rounded-lg px-3 py-2 text-sm aria-selected:bg-fuchsia-600 aria-selected:text-white"
               onSelect={() => {
                 router.push(href);
                 setOpen(false);

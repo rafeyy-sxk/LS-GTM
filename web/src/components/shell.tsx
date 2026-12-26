@@ -1,114 +1,184 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
   Activity,
+  Briefcase,
   Inbox,
   LayoutDashboard,
   Moon,
+  Phone,
+  Radar,
   Radio,
+  Search,
   Send,
   Settings,
   Sun,
   Users,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { api, type Summary } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import { celebrate } from "@/lib/celebrate";
 import { CommandPalette } from "@/components/command-palette";
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
+import { Button } from "@/components/ui/button";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarRail,
+} from "@/components/ui/sidebar";
 
-const NAV = [
-  { href: "/overview", label: "Overview", icon: LayoutDashboard },
-  { href: "/signals", label: "Signals", icon: Radio },
-  { href: "/leads", label: "Leads", icon: Users },
-  { href: "/pipeline", label: "Pipeline", icon: Users },
-  { href: "/outreach", label: "Outreach queue", icon: Send },
-  { href: "/calls", label: "Call list", icon: Send },
-  { href: "/linkedin", label: "LinkedIn tasks", icon: Users },
-  { href: "/replies", label: "Replies", icon: Inbox },
-  { href: "/channels", label: "Channels", icon: Activity },
-  { href: "/settings", label: "Settings", icon: Settings },
+const GROUPS = [
+  { label: "Hunt", items: [
+    { href: "/demand", label: "Demand Radar", icon: Radar },
+    { href: "/signals", label: "Signals", icon: Radio },
+    { href: "/communities", label: "Communities", icon: Activity },
+  ]},
+  { label: "Leads", items: [
+    { href: "/qualified", label: "Qualified", icon: Users },
+    { href: "/dossiers", label: "Dossiers", icon: Briefcase },
+    { href: "/pipeline", label: "Pipeline", icon: LayoutDashboard },
+  ]},
+  { label: "Outreach", items: [
+    { href: "/motions", label: "Motions", icon: Send },
+    { href: "/outreach", label: "Drafts", icon: Send },
+    { href: "/linkedin", label: "LinkedIn", icon: Users },
+    { href: "/calls", label: "Calls", icon: Phone },
+    { href: "/replies", label: "Replies", icon: Inbox },
+  ]},
+  { label: "Settings", items: [{ href: "/settings", label: "Settings", icon: Settings }] },
 ];
+
+type HuntStatus = {
+  last_hunt_at?: string | null;
+  next_hunt_label?: string;
+  run?: { status?: string } | null;
+};
+
+function relativeTime(value?: string | null) {
+  if (!value) return "never";
+  const delta = Date.now() - new Date(value).getTime();
+  const minutes = Math.max(0, Math.round(delta / 60000));
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  return `${hours}h ago`;
+}
 
 export function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { theme, setTheme } = useTheme();
   const [summary, setSummary] = useState<Summary | null>(null);
+  const [hunt, setHunt] = useState<HuntStatus | null>(null);
+  const [running, setRunning] = useState(false);
 
   useEffect(() => {
     api<Summary>("/api/summary").then(setSummary).catch(() => setSummary(null));
+    api<HuntStatus>("/api/hunt").then(setHunt).catch(() => setHunt(null));
   }, [pathname]);
 
-  const badge =
-    summary?.status_badge ||
-    (summary?.controls?.outreach_mode === "PAUSED"
-      ? "Paused"
-      : summary?.controls?.outreach_mode === "AUTO_SEND"
-        ? `Auto-send · ${summary.controls.sends_per_inbox_min}–${summary.controls.sends_per_inbox_max}/inbox/day`
-        : "Draft only · human approval required");
+  async function huntNow() {
+    setRunning(true);
+    try {
+      await api("/api/hunt/start", { method: "POST", body: JSON.stringify({ live: true }) });
+      let status = await api<HuntStatus>("/api/hunt");
+      while (status.run?.status === "running") {
+        status = await api<HuntStatus>("/api/hunt/step", { method: "POST", body: "{}" });
+        setHunt(status);
+      }
+      celebrate();
+      toast.success("Hunt finished");
+      router.push("/qualified");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Hunt failed");
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  const crumbs = pathname.split("/").filter(Boolean);
 
   return (
-    <div className="min-h-screen lg:grid lg:grid-cols-[240px_1fr]">
-      <aside className="bg-[var(--sidebar)] text-[var(--sidebar-text)] lg:min-h-screen">
-        <div className="flex items-center gap-3 px-5 py-5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-500 text-sm font-bold text-slate-950">LG</div>
-          <div>
-            <div className="text-sm font-semibold text-white">LS-GTM</div>
-            <div className="text-xs text-slate-400">Client acquisition</div>
+    <SidebarProvider>
+      <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 rounded-md bg-background px-3 py-2">Skip to content</a>
+      <Sidebar collapsible="icon" variant="inset">
+        <SidebarHeader>
+          <Link href="/overview" className="flex items-center gap-3 px-2 py-1">
+            <div className="logo-mark">LG</div>
+            <div className="group-data-[collapsible=icon]:hidden">
+              <div className="font-display text-lg">LS-GTM</div>
+              <div className="text-xs text-muted-foreground">Find clients who need you</div>
+            </div>
+          </Link>
+        </SidebarHeader>
+        <SidebarContent>
+          {GROUPS.map((group) => (
+            <SidebarGroup key={group.label}>
+              <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+              <SidebarMenu>
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+                  return (
+                    <SidebarMenuItem key={item.href}>
+                      <SidebarMenuButton isActive={active} tooltip={item.label} render={<Link href={item.href} />}>
+                        <Icon />
+                        <span>{item.label}</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  );
+                })}
+              </SidebarMenu>
+            </SidebarGroup>
+          ))}
+        </SidebarContent>
+        <SidebarFooter>
+          <div className="px-2 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
+            {summary?.ai?.label || "AI: off, using rules & templates"}
           </div>
-        </div>
-        <nav className="grid gap-1 px-3 pb-4" aria-label="Primary">
-          {NAV.map((item) => {
-            const Icon = item.icon;
-            const active = pathname === item.href;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={cn(
-                  "flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition",
-                  active ? "bg-white/10 text-white" : "hover:bg-white/5",
-                )}
-              >
-                <Icon size={16} />
-                {item.label}
-              </Link>
-            );
-          })}
-        </nav>
-      </aside>
-      <div>
-        <header className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-[var(--border)] bg-[var(--background)]/90 px-5 py-3 backdrop-blur">
-          <input
-            aria-label="Search"
-            placeholder="Search leads, companies, signals"
-            className="w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm"
-          />
-          <div className="flex items-center gap-3">
-            <span className="hidden rounded-full bg-[var(--accent-soft)] px-3 py-1 text-xs font-medium text-teal-900 dark:text-teal-100 sm:inline">
-              {badge}
-            </span>
-            <span className="hidden rounded-full border border-[var(--border)] px-3 py-1 text-xs text-[var(--muted)] md:inline" title={summary?.ai?.note || "AI status"}>
-              {summary?.ai?.label || "AI: off, using rules & templates"}
-            </span>
-            <button
-              type="button"
-              aria-label="Toggle dark mode"
-              className="rounded-lg border border-[var(--border)] p-2"
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-            >
-              {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
-            </button>
-            <Link href="/login" className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm">
-              Account
-            </Link>
+        </SidebarFooter>
+        <SidebarRail />
+      </Sidebar>
+      <SidebarInset>
+        <Header>
+          <div className="hidden text-xs text-muted-foreground md:block">
+            {crumbs.map((crumb, index) => <span key={`${crumb}-${index}`}>{index > 0 ? " / " : ""}{crumb}</span>)}
           </div>
-        </header>
-        <main className="p-5">{children}</main>
+          <button
+            type="button"
+            className="ml-auto hidden min-w-48 items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-left text-sm text-muted-foreground md:flex"
+            onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true }))}
+          >
+            <Search size={14} /> Search <kbd className="ml-auto text-[10px]">⌘K</kbd>
+          </button>
+          <span className="hidden rounded-full bg-violet-100 px-3 py-1 text-xs font-medium text-violet-800 lg:inline dark:bg-violet-950 dark:text-violet-100">
+            Last hunt: {relativeTime(hunt?.last_hunt_at)} · Next: {hunt?.next_hunt_label || "06:00 UTC"}
+          </span>
+          <Button className="shimmer-btn" onClick={huntNow} disabled={running}>
+            {running ? "Hunting…" : "Hunt now"}
+          </Button>
+          <Button variant="outline" size="icon" aria-label="Toggle dark mode" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
+            {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
+          </Button>
+          <Link href="/login" className="rounded-xl border border-border px-3 py-2 text-sm">Account</Link>
+        </Header>
+        <Main>{children}</Main>
         <CommandPalette />
-      </div>
-    </div>
+      </SidebarInset>
+    </SidebarProvider>
   );
 }

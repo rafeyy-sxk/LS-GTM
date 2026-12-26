@@ -1,16 +1,37 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff, Moon, Sun } from "lucide-react";
+import { motion } from "framer-motion";
+import { useTheme } from "next-themes";
 import { toast } from "sonner";
-import { LazyScene } from "@/components/lazy-scene";
-import { cnButton } from "@/components/ui";
+import { MeshGradient } from "@/components/mesh-gradient";
+import { LoginHero } from "@/components/login-hero";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+
+const CHIPS = ["Proof on every claim", "80+ win score only", "Zero-AI core", "Demand Radar"];
+const SAMPLE_SIGNALS = [
+  "Sample · n8n workflow failed without an error",
+  "Sample · Twilio call drops after the greeting",
+  "Sample · Need someone who knows LangGraph",
+  "Sample · Voice latency above the support SLA",
+];
 
 export default function LoginPage() {
+  const { theme, setTheme } = useTheme();
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [remember, setRemember] = useState(true);
+  const [email, setEmail] = useState("");
+
+  useEffect(() => {
+    const saved = localStorage.getItem("lsgtm.rememberEmail");
+    if (saved) setEmail(saved);
+  }, []);
 
   function client() {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -22,18 +43,20 @@ export default function LoginPage() {
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const email = String(form.get("email") || "");
+    const nextEmail = String(form.get("email") || "");
     const password = String(form.get("password") || "");
     const supabase = client();
     setLoading(true);
     setMessage("");
     try {
+      if (remember) localStorage.setItem("lsgtm.rememberEmail", nextEmail);
+      else localStorage.removeItem("lsgtm.rememberEmail");
       if (!supabase) {
-        sessionStorage.setItem("lsgtm.localEmail", email);
+        sessionStorage.setItem("lsgtm.localEmail", nextEmail);
         window.location.href = "/overview";
         return;
       }
-      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      const { data, error } = await supabase.auth.signInWithPassword({ email: nextEmail, password });
       if (error || !data.session) throw new Error(error?.message || "Sign-in failed");
       sessionStorage.setItem("lsgtm.idToken", data.session.access_token);
       window.location.href = "/overview";
@@ -46,57 +69,69 @@ export default function LoginPage() {
     }
   }
 
-  async function resetPassword() {
-    const email = (document.querySelector('input[name="email"]') as HTMLInputElement | null)?.value;
-    const supabase = client();
-    if (!email || !supabase) {
-      toast.error("Enter your email first.");
-      return;
-    }
-    const { error } = await supabase.auth.resetPasswordForEmail(email);
-    if (error) toast.error(error.message);
-    else toast.success("Password reset email sent.");
-  }
-
   return (
-    <div className="grid min-h-screen lg:grid-cols-2">
-      <section className="relative hidden overflow-hidden bg-[#071018] p-10 text-white lg:flex lg:flex-col lg:justify-between">
-        <div className="text-lg font-semibold">LS-GTM</div>
-        <div className="relative z-10">
-          <h1 className="max-w-md text-4xl font-semibold tracking-tight">A quieter way to find real buyers.</h1>
-          <p className="mt-4 max-w-md text-slate-300">Signals, enrichment, and approval-gated outreach for Voice AI and SMS AI.</p>
-          <div className="mt-8">
-            <LazyScene points={24} />
-          </div>
+    <div className="relative min-h-screen overflow-x-hidden">
+      <MeshGradient className="absolute inset-0" />
+      <div className="pointer-events-none absolute inset-y-0 right-0 hidden w-[42%] opacity-70 lg:block">
+        <LoginHero />
+      </div>
+      <header className="relative z-10 flex items-center justify-between px-5 py-5 md:px-10">
+        <div className="flex items-center gap-3">
+          <div className="logo-mark">LG</div>
+          <div className="font-display text-xl text-white drop-shadow">LS-GTM</div>
         </div>
-        <div className="text-sm text-slate-400">Owner account only. Public sign-up is disabled.</div>
-      </section>
-      <section className="flex items-center justify-center bg-[var(--background)] p-6">
-        <form onSubmit={onSubmit} className="w-full max-w-md rounded-3xl border border-white/20 bg-white/70 p-8 shadow-2xl backdrop-blur-xl dark:bg-slate-950/60">
-          <h2 className="text-2xl font-semibold">Sign in to your workspace</h2>
-          <p className="mt-2 text-sm text-[var(--muted)]">Use the owner email and password. There is no public sign-up.</p>
-          <label className="mt-6 block text-sm">
-            Work email
-            <input name="email" type="email" required autoComplete="username" className="mt-1 w-full rounded-xl border border-[var(--border)] bg-transparent px-3 py-2" />
-          </label>
-          <label className="mt-4 block text-sm">
-            Password
-            <div className="relative mt-1">
-              <input name="password" type={showPassword ? "text" : "password"} required autoComplete="current-password" className="w-full rounded-xl border border-[var(--border)] bg-transparent px-3 py-2 pr-10" />
-              <button type="button" className="absolute right-2 top-2 p-1" aria-label={showPassword ? "Hide password" : "Show password"} onClick={() => setShowPassword((value) => !value)}>
+        <Button variant="outline" size="icon" aria-label="Toggle dark mode" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
+          {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
+        </Button>
+      </header>
+      <main className="relative z-10 mx-auto grid min-h-[calc(100vh-88px)] w-full max-w-6xl items-center gap-10 overflow-x-hidden px-5 pb-10 lg:grid-cols-[1.15fr_0.85fr] lg:px-10">
+        <motion.section className="min-w-0" initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ type: "spring", stiffness: 120, damping: 16 }}>
+          <p className="text-xs font-semibold uppercase tracking-[0.22em] text-white/80">Buyer intelligence</p>
+          <h1 className="login-title mt-4 max-w-full text-white drop-shadow-lg">Find clients who already need you.</h1>
+          <p className="mt-4 max-w-lg text-base text-white md:text-lg">Evidence-backed buyer signals, core-issue dossiers, and proof-first outreach.</p>
+          <div className="mt-6 flex flex-wrap gap-2">
+            {CHIPS.map((chip) => (
+              <span key={chip} className="rounded-full border border-white/30 bg-white/15 px-3 py-1 text-xs text-white backdrop-blur">{chip}</span>
+            ))}
+          </div>
+          <div className="mt-8 overflow-hidden rounded-2xl border border-white/20 bg-black/20 py-3 text-white backdrop-blur">
+            <div className="px-4 text-[11px] uppercase tracking-[0.18em] text-white/70">Sample signal ticker</div>
+            <div className="mt-2 overflow-hidden">
+              <div className="marquee px-4 text-sm">
+                {[...SAMPLE_SIGNALS, ...SAMPLE_SIGNALS].map((item, index) => <span key={`${item}-${index}`}>{item}</span>)}
+              </div>
+            </div>
+          </div>
+        </motion.section>
+        <motion.form
+          onSubmit={onSubmit}
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="border-beam w-full rounded-[28px] border border-white/30 bg-white/90 p-6 shadow-2xl backdrop-blur-xl dark:bg-slate-950/80 md:p-8"
+        >
+          <h2 className="font-display text-3xl">Sign in</h2>
+          <p className="mt-2 text-sm text-muted-foreground">Owner account only. Public sign-up is disabled.</p>
+          <div className="mt-6 grid gap-2">
+            <Label htmlFor="email">Work email</Label>
+            <Input id="email" name="email" type="email" required autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} />
+          </div>
+          <div className="mt-4 grid gap-2">
+            <Label htmlFor="password">Password</Label>
+            <div className="relative">
+              <Input id="password" name="password" type={showPassword ? "text" : "password"} required autoComplete="current-password" />
+              <button type="button" className="absolute right-2 top-1.5" aria-label={showPassword ? "Hide password" : "Show password"} onClick={() => setShowPassword((value) => !value)}>
                 {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
               </button>
             </div>
+          </div>
+          <label className="mt-4 flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />
+            Remember me
           </label>
-          <button className={`${cnButton("primary")} mt-6 w-full`} type="submit" disabled={loading}>
-            {loading ? "Signing in…" : "Sign in"}
-          </button>
-          <button className="mt-3 text-sm text-teal-700 underline dark:text-teal-300" type="button" onClick={resetPassword}>
-            Forgot password
-          </button>
-          {message && <p className="mt-3 text-sm text-red-600" role="alert">{message}</p>}
-        </form>
-      </section>
+          <button className="shimmer-btn mt-6 h-11 w-full rounded-xl text-base font-semibold text-white" type="submit" disabled={loading}>{loading ? "Signing in…" : "Sign in"}</button>
+          {message && <p className="mt-3 text-sm text-rose-600" role="alert">{message}</p>}
+        </motion.form>
+      </main>
     </div>
   );
 }

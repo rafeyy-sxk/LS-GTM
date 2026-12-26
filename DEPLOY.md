@@ -76,12 +76,12 @@ Hosted requests without a valid Supabase JWT are rejected. Cron routes require `
 
 Hobby cron jobs can run **once per day** only. The checked-in schedules are daily so a Hobby deploy succeeds:
 
-- `07:00` `/api/cron/hourly` discovery/audit
+- `07:00` `/api/cron/hourly` light hunt chunk (discovery, qualification progress, enrichment)
 - `12:00` `/api/cron/send`
 - `16:00` `/api/cron/replies`
-- `06:15` `/api/cron/daily` domain health
+- `06:15` `/api/cron/daily` start or continue a full hunt, build dossiers, then domain health
 
-On Pro, change those expressions to hourly, for example `0 * * * *`. Until then, run `lsgtm worker` locally or upgrade the Vercel plan.
+Hobby cron jobs can run **once per day** only, so those four schedules stay daily. On Pro, change the hunt expressions to hourly, for example `0 * * * *`. Until then, use **Hunt now** in the dashboard or run `lsgtm worker` locally.
 
 ### 6. Sign in
 

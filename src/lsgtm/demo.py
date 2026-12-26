@@ -61,6 +61,7 @@ def seed_demo_data(db_target: DatabaseTarget) -> dict[str, object]:
     with database(db_target) as connection:
         existing = connection.execute("SELECT COUNT(*) FROM leads").fetchone()[0]
     if existing:
+        _ensure_proven_demo(db_target)
         return {"seeded": False, "reason": "database_already_has_leads"}
 
     for keyword, weight in (
@@ -184,5 +185,70 @@ def seed_demo_data(db_target: DatabaseTarget) -> dict[str, object]:
     upsert_sending_domain(db_target, "gmail.com", dkim_selector="google", sent_count=42, bounce_count=1)
     add_suppression(db_target, email="unsubscribed@oldlead.example", reason="UNSUBSCRIBE", detail="Demo suppression")
     convert_signal_to_lead(db_target, signal_ids[0])
+    _ensure_proven_demo(db_target)
     _ = (first_qualified, create_followup_sequence)
     return {"seeded": True, "signals": len(SIGNAL_TITLES), "leads": len(lead_ids)}
+
+
+def _ensure_proven_demo(db_target: DatabaseTarget) -> None:
+    from lsgtm.dossier import add_dossier_evidence, convert_kept_signal
+    from lsgtm.intent_discovery import record_intent_signal
+    from lsgtm.offer_builder import build_offer, ensure_pricing
+    from lsgtm.service_profile import ensure_service_profile
+    from lsgtm.win_score import list_qualified_leads, score_lead
+
+    ensure_service_profile(db_target)
+    ensure_pricing(db_target)
+    if list_qualified_leads(db_target):
+        return
+    proven = record_intent_signal(
+        db_target,
+        {
+            "source": "remoteok",
+            "external_id": "demo-voice-1",
+            "company_name": "Northwind Voice",
+            "company_domain": "northwind.example",
+            "role_title": "Hiring remote Twilio voice AI engineer",
+            "location": "Remote",
+            "compensation": "$9000",
+            "posted_at": datetime.now(timezone.utc).isoformat(),
+            "source_url": "https://remoteok.com/remote-jobs/demo-voice-1",
+            "body": "Remote hiring for Twilio voice AI receptionist and missed calls. Budget $9000.",
+            "snippet": "Remote hiring for Twilio voice AI receptionist.",
+        },
+    )
+    if proven.get("status") == "kept":
+        lead = convert_kept_signal(db_target, int(proven["id"]))
+        lead_id = int(lead["id"])
+        add_dossier_evidence(
+            db_target,
+            lead_id=lead_id,
+            signal_id=int(proven["id"]),
+            claim="Public GitHub issue reports inbound call latency.",
+            category="github_issues",
+            source_url="https://github.com/northwind/voice-gateway/issues/9",
+            snippet="Call latency spike",
+            method="demo",
+            confidence=80,
+        )
+        add_dossier_evidence(
+            db_target,
+            lead_id=lead_id,
+            signal_id=int(proven["id"]),
+            claim="Status page lists an inbound voice outage.",
+            category="status",
+            source_url="https://status.northwind.example/",
+            snippet="Inbound voice outage",
+            method="demo",
+            confidence=82,
+        )
+        with database(db_target) as connection:
+            connection.execute(
+                """INSERT INTO dossier_people (
+                       lead_id, name, role, linkedin_url, x_url, github_url, source_url, fetched_at
+                   ) VALUES (?, 'Jane Founder', 'CEO', 'https://www.linkedin.com/in/example', '', '', 'https://northwind.example/about', ?)""",
+                (lead_id, datetime.now(timezone.utc).isoformat()),
+            )
+            connection.execute("UPDATE leads SET email = ? WHERE id = ?", ("hiring@northwind.example", lead_id))
+        score_lead(db_target, lead_id)
+        build_offer(db_target, lead_id)

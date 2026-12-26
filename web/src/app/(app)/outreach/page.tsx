@@ -28,8 +28,8 @@ export default function OutreachPage() {
 
   return (
     <div>
-      <h1 className="mb-2 text-2xl font-semibold">Outreach queue</h1>
-      <p className="mb-4 text-sm text-[var(--muted)]">Each message needs send approval while outreach is in draft-only mode.</p>
+      <h1 className="page-title mb-2">Outreach queue</h1>
+      <p className="mb-4 text-sm text-muted-foreground">Each message needs send approval while outreach is in draft-only mode.</p>
       <div className="grid gap-3">
         {items.length === 0 && <Card>No queued messages. Approve a draft to create the first sequence step.</Card>}
         {items.map((item) => (
@@ -37,12 +37,12 @@ export default function OutreachPage() {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="font-medium">{item.to_email}</div>
-                <div className="text-sm text-[var(--muted)]">{item.subject}</div>
+                <div className="text-sm text-muted-foreground">{item.subject}</div>
               </div>
               <Pill tone={item.status === "sent" ? "green" : "amber"}>{item.status}</Pill>
             </div>
             <p className="mt-3 whitespace-pre-wrap text-sm">{item.body}</p>
-            {item.blocked_reason && <p className="mt-2 text-xs text-[var(--muted)]">Hold: {item.blocked_reason}</p>}
+            {item.blocked_reason && <p className="mt-2 text-xs text-muted-foreground">Hold: {item.blocked_reason}</p>}
             {(item.status === "queued" || item.status === "blocked") && (
               <button
                 className={`${cnButton("primary")} mt-3`}

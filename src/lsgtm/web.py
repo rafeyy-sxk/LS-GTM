@@ -154,8 +154,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def _origin_is_local(self) -> bool:
         if self._hosted():
             return True
-        expected = f"http://127.0.0.1:{self.server.server_port}"
-        return self.headers.get("Origin", "") == expected
+        origin = self.headers.get("Origin", "")
+        if not origin:
+            return True
+        allowed = {
+            f"http://127.0.0.1:{self.server.server_port}",
+            f"http://localhost:{self.server.server_port}",
+        }
+        if origin in allowed:
+            return True
+        return origin.startswith(("http://127.0.0.1:", "http://localhost:"))
 
     def _csrf_ok(self) -> bool:
         if self._hosted():
@@ -173,6 +181,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             "/lead-detail.js",
             "/login.js",
             "/api/health",
+            "/api/csrf",
         } or path.startswith("/unsubscribe/")
 
     def _authorize_request(self, path: str) -> bool:
@@ -232,6 +241,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if path == "/api/health":
             status = ai_status()
             self._json(HTTPStatus.OK, {"ok": True, "ai": status})
+            return
+        if path == "/api/csrf":
+            self._json(HTTPStatus.OK, {"csrf": self.server.csrf_token})
             return
         if path.startswith("/api/cron/"):
             self._handle_cron(path)
@@ -294,6 +306,68 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     self._error(HTTPStatus.NOT_FOUND, "Channel not found.")
                 else:
                     self._json(HTTPStatus.OK, status)
+                return
+            if path == "/api/hunt":
+                from lsgtm.hunt import hunt_status
+
+                self._json(HTTPStatus.OK, hunt_status(self.server.db_path))
+                return
+            if path == "/api/onboarding":
+                from lsgtm.communities import ensure_communities
+                from lsgtm.filters import ensure_presets
+                from lsgtm.hunt import get_hunt_settings
+                from lsgtm.niches import ensure_niche_catalog
+
+                self._json(
+                    HTTPStatus.OK,
+                    {
+                        "settings": get_hunt_settings(self.server.db_path),
+                        "niches": ensure_niche_catalog(self.server.db_path),
+                        "communities": ensure_communities(self.server.db_path),
+                        "presets": ensure_presets(self.server.db_path),
+                    },
+                )
+                return
+            if path == "/api/intent-signals":
+                from lsgtm.intent_discovery import list_intent_signals
+
+                kept_only = query_text(query, "kept_only") == "true"
+                self._json(HTTPStatus.OK, list_intent_signals(self.server.db_path, kept_only=kept_only))
+                return
+            if path == "/api/qualified":
+                from lsgtm.win_score import list_qualified_leads
+
+                self._json(HTTPStatus.OK, list_qualified_leads(self.server.db_path))
+                return
+            if path == "/api/communities":
+                from lsgtm.communities import ensure_communities
+
+                self._json(HTTPStatus.OK, ensure_communities(self.server.db_path))
+                return
+            if path == "/api/niches":
+                from lsgtm.niches import ensure_niche_catalog
+
+                self._json(HTTPStatus.OK, ensure_niche_catalog(self.server.db_path))
+                return
+            if path == "/api/demand-radar":
+                from lsgtm.niches import rank_niches
+
+                self._json(HTTPStatus.OK, rank_niches(self.server.db_path))
+                return
+            if path == "/api/presets":
+                from lsgtm.filters import ensure_presets
+
+                self._json(HTTPStatus.OK, ensure_presets(self.server.db_path))
+                return
+            if path == "/api/motions":
+                from lsgtm.motions import ensure_motions
+
+                self._json(HTTPStatus.OK, ensure_motions(self.server.db_path))
+                return
+            if path == "/api/pricing":
+                from lsgtm.offer_builder import ensure_pricing
+
+                self._json(HTTPStatus.OK, ensure_pricing(self.server.db_path))
                 return
             if path == "/api/services":
                 from lsgtm.service_profile import ensure_service_profile
@@ -487,6 +561,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 )
                 return
             lead_match = LEAD_ROUTE.fullmatch(path)
+            if lead_match and lead_match.group(2) == "dossier":
+                from lsgtm.dossier import get_dossier
+
+                self._json(HTTPStatus.OK, get_dossier(self.server.db_path, parse_resource_id(lead_match.group(1))))
+                return
+            if lead_match and lead_match.group(2) == "brief":
+                from lsgtm.offer_builder import call_brief
+
+                self._json(HTTPStatus.OK, call_brief(self.server.db_path, parse_resource_id(lead_match.group(1))))
+                return
             if lead_match and lead_match.group(2) is None:
                 self._json(
                     HTTPStatus.OK,
@@ -541,6 +625,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/controls":
                 self._json(HTTPStatus.OK, update_controls(self.server.db_path, payload))
+                return
+            if path.startswith("/api/pricing/"):
+                from lsgtm.offer_builder import save_pricing
+
+                self._json(HTTPStatus.OK, save_pricing(self.server.db_path, path.rsplit("/", 1)[-1], payload))
                 return
             if path.startswith("/api/services/"):
                 from lsgtm.service_profile import save_service_profile
@@ -792,6 +881,47 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._json(HTTPStatus.OK, poll_inbox(self.server.db_path))
             return
 
+        if path == "/api/onboarding":
+            from lsgtm.hunt import save_hunt_settings
+
+            self._json(HTTPStatus.OK, save_hunt_settings(self.server.db_path, payload))
+            return
+        if path == "/api/hunt/start":
+            from lsgtm.hunt import start_hunt
+
+            self._json(HTTPStatus.OK, start_hunt(self.server.db_path, payload))
+            return
+        if path == "/api/hunt/step":
+            from lsgtm.hunt import step_hunt
+
+            live = payload.get("live")
+            self._json(HTTPStatus.OK, step_hunt(self.server.db_path, live=None if live is None else bool(live)))
+            return
+        if path == "/api/discovery/intent":
+            from lsgtm.intent_discovery import run_intent_discovery
+
+            self._json(HTTPStatus.OK, run_intent_discovery(self.server.db_path, live=True))
+            return
+        if path == "/api/communities/run":
+            from lsgtm.communities import run_communities
+
+            self._json(HTTPStatus.OK, run_communities(self.server.db_path))
+            return
+        if path == "/api/communities":
+            from lsgtm.communities import save_community
+
+            self._json(HTTPStatus.OK, save_community(self.server.db_path, payload))
+            return
+        if path == "/api/presets":
+            from lsgtm.filters import save_preset
+
+            self._json(HTTPStatus.OK, save_preset(self.server.db_path, payload))
+            return
+        if path == "/api/pipeline/proven":
+            from lsgtm.proven_pipeline import run_proven_pipeline
+
+            self._json(HTTPStatus.OK, run_proven_pipeline(self.server.db_path, live=True))
+            return
         if path == "/api/discovery/free":
             from lsgtm.free_sources import run_free_discovery
 
@@ -927,6 +1057,17 @@ class DashboardHandler(BaseHTTPRequestHandler):
             model = self._string(payload, "ollama_model", required=False)
             result = create_outreach_draft(self.server.db_path, lead_id, channel, model)
             self._json(HTTPStatus.CREATED, result)
+        elif action == "dossier":
+            from lsgtm.dossier import build_dossier
+            from lsgtm.win_score import score_lead
+
+            dossier = build_dossier(self.server.db_path, lead_id)
+            score = score_lead(self.server.db_path, lead_id)
+            self._json(HTTPStatus.OK, {"dossier": dossier, "score": score})
+        elif action == "offer":
+            from lsgtm.offer_builder import build_offer
+
+            self._json(HTTPStatus.OK, build_offer(self.server.db_path, lead_id))
         elif action == "audit":
             from lsgtm.site_audit import audit_lead_website
 

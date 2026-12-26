@@ -27,7 +27,7 @@ export default function LeadsPage() {
   const [audit, setAudit] = useState<{ score: number; summary: string; missing?: string[] } | null>(null);
 
   async function refresh() {
-    const result = await api<{ leads: Lead[] }>("/api/leads?page_size=100");
+    const result = await api<{ leads: Lead[] }>("/api/leads?page_size=100&qualification=qualified");
     setLeads(result.leads);
   }
 
@@ -84,7 +84,7 @@ export default function LeadsPage() {
             </div>
             <div>
               <div className="font-medium">{row.original.contact_name}</div>
-              <div className="text-xs text-[var(--muted)]">{row.original.company_name}</div>
+              <div className="text-xs text-muted-foreground">{row.original.company_name}</div>
             </div>
           </div>
         ),
@@ -112,7 +112,7 @@ export default function LeadsPage() {
   return (
     <div className={density === "compact" ? "text-sm" : ""}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">Leads</h1>
+        <h1 className="page-title">Leads</h1>
         <div className="flex flex-wrap gap-2">
           <button className={cnButton("quiet")} type="button" onClick={() => setDensity(density === "compact" ? "comfortable" : "compact")}>
             {density === "compact" ? "Comfortable" : "Compact"}
@@ -126,22 +126,22 @@ export default function LeadsPage() {
       <DataTable columns={columns} data={leads} />
       {detail && (
         <div className="fixed inset-0 z-20 flex justify-end bg-black/30" onClick={() => setDetail(null)}>
-          <aside className="h-full w-full max-w-xl overflow-y-auto bg-[var(--card)] p-6 shadow-2xl" onClick={(event) => event.stopPropagation()} aria-label="Lead detail">
+          <aside className="h-full w-full max-w-xl overflow-y-auto bg-card p-6 shadow-2xl" onClick={(event) => event.stopPropagation()} aria-label="Lead detail">
             <div className="mb-3 flex gap-2">
               <button className={cnButton(drawerTab === "overview" ? "primary" : "quiet")} type="button" onClick={() => setDrawerTab("overview")}>Overview</button>
               <button className={cnButton(drawerTab === "audit" ? "primary" : "quiet")} type="button" onClick={() => setDrawerTab("audit")}>Audit</button>
             </div>
             <div className="mb-4 flex items-start justify-between">
               <div>
-                <div className="text-xs uppercase text-[var(--muted)]">Lead record</div>
+                <div className="text-xs uppercase text-muted-foreground">Lead record</div>
                 <h2 className="text-xl font-semibold">{detail.contact_name}</h2>
-                <p className="text-sm text-[var(--muted)]">{detail.company_name} · {detail.email || "No email"}</p>
+                <p className="text-sm text-muted-foreground">{detail.company_name} · {detail.email || "No email"}</p>
               </div>
               <button className={cnButton("quiet")} type="button" onClick={() => setDetail(null)}>Close</button>
             </div>
-            <div className="rounded-xl border border-[var(--border)] p-3 text-sm">
+            <div className="rounded-xl border border-border p-3 text-sm">
               <div className="font-medium">Score breakdown</div>
-              <p className="mt-1 text-[var(--muted)]">Fit: {detail.qualification}. {detail.qualification_reason || "No qualification reason yet."}</p>
+              <p className="mt-1 text-muted-foreground">Fit: {detail.qualification}. {detail.qualification_reason || "No qualification reason yet."}</p>
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
               <button
@@ -179,23 +179,23 @@ export default function LeadsPage() {
               </button>
             </div>
             {drawerTab === "audit" && (
-              <div className="mt-4 rounded-xl border border-[var(--border)] p-3 text-sm">
+              <div className="mt-4 rounded-xl border border-border p-3 text-sm">
                 <div className="font-medium">Website audit</div>
                 {audit ? (
                   <>
                     <p className="mt-1">Score {audit.score}</p>
-                    <p className="mt-1 text-[var(--muted)]">{audit.summary}</p>
+                    <p className="mt-1 text-muted-foreground">{audit.summary}</p>
                     <ul className="mt-2 list-disc pl-5">
                       {(audit.missing || []).map((item) => <li key={item}>{item}</li>)}
                     </ul>
                   </>
                 ) : (
-                  <p className="mt-1 text-[var(--muted)]">Run a free homepage audit to see missing chat, forms, SSL, and DNS items.</p>
+                  <p className="mt-1 text-muted-foreground">Run a free homepage audit to see missing chat, forms, SSL, and DNS items.</p>
                 )}
               </div>
             )}
             <h3 className="mt-6 text-sm font-semibold">Timeline</h3>
-            <ol className="mt-3 grid gap-3 border-l border-[var(--border)] pl-4 text-sm">
+            <ol className="mt-3 grid gap-3 border-l border-border pl-4 text-sm">
               {(detail.evidence || []).map((item, index) => <li key={`e-${index}`}>Signal / evidence · {item.claim}</li>)}
               {detail.enrichment && <li>Enrichment · {detail.enrichment.company_domain} · {detail.enrichment.verifier_status}</li>}
               {(detail.drafts || []).map((item, index) => <li key={`d-${index}`}>Draft · {item.channel} · {item.status}</li>)}

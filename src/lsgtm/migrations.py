@@ -347,6 +347,116 @@ CREATE TABLE IF NOT EXISTS call_tasks (
     status TEXT NOT NULL DEFAULT 'todo',
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS intent_signals (
+    id INTEGER PRIMARY KEY,
+    source TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    company_name TEXT NOT NULL DEFAULT '',
+    company_domain TEXT NOT NULL DEFAULT '',
+    role_title TEXT NOT NULL,
+    location TEXT NOT NULL DEFAULT '',
+    remote_status TEXT NOT NULL DEFAULT 'unknown',
+    work_mode TEXT NOT NULL DEFAULT 'unknown',
+    signal_type TEXT NOT NULL DEFAULT 'pain',
+    community_id TEXT NOT NULL DEFAULT '',
+    compensation TEXT NOT NULL DEFAULT '',
+    posted_at TEXT,
+    source_url TEXT NOT NULL,
+    snippet TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL DEFAULT '',
+    service_id TEXT NOT NULL DEFAULT '',
+    fit_score INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'new',
+    reject_reason TEXT NOT NULL DEFAULT '',
+    lead_id INTEGER,
+    created_at TEXT NOT NULL,
+    UNIQUE(source, external_id)
+);
+CREATE TABLE IF NOT EXISTS community_sources (
+    community_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    adapter TEXT NOT NULL,
+    url TEXT NOT NULL,
+    keywords_json TEXT NOT NULL DEFAULT '[]',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    last_run_at TEXT,
+    last_status TEXT NOT NULL DEFAULT 'idle',
+    last_error TEXT NOT NULL DEFAULT '',
+    signal_count INTEGER NOT NULL DEFAULT 0,
+    qualified_yield INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS filter_presets (
+    preset_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    owner_label TEXT NOT NULL DEFAULT 'owner',
+    filters_json TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS motions (
+    motion_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    signal_type TEXT NOT NULL,
+    steps_json TEXT NOT NULL DEFAULT '[]',
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS dossier_evidence (
+    id INTEGER PRIMARY KEY,
+    lead_id INTEGER,
+    signal_id INTEGER,
+    claim TEXT NOT NULL,
+    category TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    fetched_at TEXT NOT NULL,
+    snippet TEXT NOT NULL DEFAULT '',
+    method TEXT NOT NULL,
+    confidence INTEGER NOT NULL DEFAULT 50
+);
+CREATE TABLE IF NOT EXISTS company_dossiers (
+    lead_id INTEGER PRIMARY KEY,
+    company_name TEXT NOT NULL,
+    domain TEXT NOT NULL DEFAULT '',
+    snapshot_json TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS win_scores (
+    lead_id INTEGER PRIMARY KEY,
+    score INTEGER NOT NULL,
+    qualified INTEGER NOT NULL DEFAULT 0,
+    breakdown_json TEXT NOT NULL DEFAULT '{}',
+    threshold INTEGER NOT NULL DEFAULT 80,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS offers (
+    lead_id INTEGER PRIMARY KEY,
+    payload_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pricing_table (
+    service_id TEXT PRIMARY KEY,
+    label TEXT NOT NULL,
+    price_low INTEGER NOT NULL,
+    price_high INTEGER NOT NULL,
+    benchmark TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS fetch_cache (
+    url TEXT PRIMARY KEY,
+    status INTEGER NOT NULL,
+    body TEXT NOT NULL,
+    fetched_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS dossier_people (
+    id INTEGER PRIMARY KEY,
+    lead_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT '',
+    linkedin_url TEXT NOT NULL DEFAULT '',
+    x_url TEXT NOT NULL DEFAULT '',
+    github_url TEXT NOT NULL DEFAULT '',
+    source_url TEXT NOT NULL,
+    fetched_at TEXT NOT NULL
+);
 """
 
 POSTGRES_SCHEMA = """
@@ -711,6 +821,116 @@ CREATE TABLE IF NOT EXISTS call_tasks (
     status TEXT NOT NULL DEFAULT 'todo',
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS intent_signals (
+    id BIGSERIAL PRIMARY KEY,
+    source TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    company_name TEXT NOT NULL DEFAULT '',
+    company_domain TEXT NOT NULL DEFAULT '',
+    role_title TEXT NOT NULL,
+    location TEXT NOT NULL DEFAULT '',
+    remote_status TEXT NOT NULL DEFAULT 'unknown',
+    work_mode TEXT NOT NULL DEFAULT 'unknown',
+    signal_type TEXT NOT NULL DEFAULT 'pain',
+    community_id TEXT NOT NULL DEFAULT '',
+    compensation TEXT NOT NULL DEFAULT '',
+    posted_at TEXT,
+    source_url TEXT NOT NULL,
+    snippet TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL DEFAULT '',
+    service_id TEXT NOT NULL DEFAULT '',
+    fit_score INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'new',
+    reject_reason TEXT NOT NULL DEFAULT '',
+    lead_id BIGINT,
+    created_at TEXT NOT NULL,
+    UNIQUE(source, external_id)
+);
+CREATE TABLE IF NOT EXISTS community_sources (
+    community_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    adapter TEXT NOT NULL,
+    url TEXT NOT NULL,
+    keywords_json TEXT NOT NULL DEFAULT '[]',
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    last_run_at TEXT,
+    last_status TEXT NOT NULL DEFAULT 'idle',
+    last_error TEXT NOT NULL DEFAULT '',
+    signal_count INTEGER NOT NULL DEFAULT 0,
+    qualified_yield INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS filter_presets (
+    preset_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    owner_label TEXT NOT NULL DEFAULT 'owner',
+    filters_json TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS motions (
+    motion_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    signal_type TEXT NOT NULL,
+    steps_json TEXT NOT NULL DEFAULT '[]',
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS dossier_evidence (
+    id BIGSERIAL PRIMARY KEY,
+    lead_id BIGINT,
+    signal_id BIGINT,
+    claim TEXT NOT NULL,
+    category TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    fetched_at TEXT NOT NULL,
+    snippet TEXT NOT NULL DEFAULT '',
+    method TEXT NOT NULL,
+    confidence INTEGER NOT NULL DEFAULT 50
+);
+CREATE TABLE IF NOT EXISTS company_dossiers (
+    lead_id BIGINT PRIMARY KEY,
+    company_name TEXT NOT NULL,
+    domain TEXT NOT NULL DEFAULT '',
+    snapshot_json TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS win_scores (
+    lead_id BIGINT PRIMARY KEY,
+    score INTEGER NOT NULL,
+    qualified BOOLEAN NOT NULL DEFAULT FALSE,
+    breakdown_json TEXT NOT NULL DEFAULT '{}',
+    threshold INTEGER NOT NULL DEFAULT 80,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS offers (
+    lead_id BIGINT PRIMARY KEY,
+    payload_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pricing_table (
+    service_id TEXT PRIMARY KEY,
+    label TEXT NOT NULL,
+    price_low INTEGER NOT NULL,
+    price_high INTEGER NOT NULL,
+    benchmark TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS fetch_cache (
+    url TEXT PRIMARY KEY,
+    status INTEGER NOT NULL,
+    body TEXT NOT NULL,
+    fetched_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS dossier_people (
+    id BIGSERIAL PRIMARY KEY,
+    lead_id BIGINT NOT NULL,
+    name TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT '',
+    linkedin_url TEXT NOT NULL DEFAULT '',
+    x_url TEXT NOT NULL DEFAULT '',
+    github_url TEXT NOT NULL DEFAULT '',
+    source_url TEXT NOT NULL,
+    fetched_at TEXT NOT NULL
+);
 """
 
 
@@ -788,6 +1008,48 @@ def migrate_sqlite_schema(connection: Any) -> None:
     )
     connection.execute(
         "UPDATE drafts SET owner_id = 'local' WHERE owner_id IS NULL OR owner_id = ''"
+    )
+    signal_columns = _sqlite_table_columns(connection, "intent_signals")
+    if signal_columns:
+        if "work_mode" not in signal_columns:
+            connection.execute("ALTER TABLE intent_signals ADD COLUMN work_mode TEXT NOT NULL DEFAULT 'unknown'")
+        if "signal_type" not in signal_columns:
+            connection.execute("ALTER TABLE intent_signals ADD COLUMN signal_type TEXT NOT NULL DEFAULT 'pain'")
+        if "community_id" not in signal_columns:
+            connection.execute("ALTER TABLE intent_signals ADD COLUMN community_id TEXT NOT NULL DEFAULT ''")
+    connection.execute(
+        """CREATE TABLE IF NOT EXISTS community_sources (
+            community_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            adapter TEXT NOT NULL,
+            url TEXT NOT NULL,
+            keywords_json TEXT NOT NULL DEFAULT '[]',
+            enabled INTEGER NOT NULL DEFAULT 1,
+            last_run_at TEXT,
+            last_status TEXT NOT NULL DEFAULT 'idle',
+            last_error TEXT NOT NULL DEFAULT '',
+            signal_count INTEGER NOT NULL DEFAULT 0,
+            qualified_yield INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+        )"""
+    )
+    connection.execute(
+        """CREATE TABLE IF NOT EXISTS filter_presets (
+            preset_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            owner_label TEXT NOT NULL DEFAULT 'owner',
+            filters_json TEXT NOT NULL DEFAULT '{}',
+            updated_at TEXT NOT NULL
+        )"""
+    )
+    connection.execute(
+        """CREATE TABLE IF NOT EXISTS motions (
+            motion_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            signal_type TEXT NOT NULL,
+            steps_json TEXT NOT NULL DEFAULT '[]',
+            updated_at TEXT NOT NULL
+        )"""
     )
 
 
@@ -874,6 +1136,119 @@ def migrate_postgres_schema(connection: Any) -> None:
             ref TEXT PRIMARY KEY,
             value TEXT NOT NULL,
             updated_at TEXT NOT NULL
+        )""",
+        """CREATE TABLE IF NOT EXISTS intent_signals (
+            id BIGSERIAL PRIMARY KEY,
+            source TEXT NOT NULL,
+            external_id TEXT NOT NULL,
+            company_name TEXT NOT NULL DEFAULT '',
+            company_domain TEXT NOT NULL DEFAULT '',
+            role_title TEXT NOT NULL,
+            location TEXT NOT NULL DEFAULT '',
+            remote_status TEXT NOT NULL DEFAULT 'unknown',
+            work_mode TEXT NOT NULL DEFAULT 'unknown',
+            signal_type TEXT NOT NULL DEFAULT 'pain',
+            community_id TEXT NOT NULL DEFAULT '',
+            compensation TEXT NOT NULL DEFAULT '',
+            posted_at TEXT,
+            source_url TEXT NOT NULL,
+            snippet TEXT NOT NULL DEFAULT '',
+            body TEXT NOT NULL DEFAULT '',
+            service_id TEXT NOT NULL DEFAULT '',
+            fit_score INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'new',
+            reject_reason TEXT NOT NULL DEFAULT '',
+            lead_id BIGINT,
+            created_at TEXT NOT NULL,
+            UNIQUE(source, external_id)
+        )""",
+        """CREATE TABLE IF NOT EXISTS dossier_evidence (
+            id BIGSERIAL PRIMARY KEY,
+            lead_id BIGINT,
+            signal_id BIGINT,
+            claim TEXT NOT NULL,
+            category TEXT NOT NULL,
+            source_url TEXT NOT NULL,
+            fetched_at TEXT NOT NULL,
+            snippet TEXT NOT NULL DEFAULT '',
+            method TEXT NOT NULL,
+            confidence INTEGER NOT NULL DEFAULT 50
+        )""",
+        """CREATE TABLE IF NOT EXISTS company_dossiers (
+            lead_id BIGINT PRIMARY KEY,
+            company_name TEXT NOT NULL,
+            domain TEXT NOT NULL DEFAULT '',
+            snapshot_json TEXT NOT NULL DEFAULT '{}',
+            updated_at TEXT NOT NULL
+        )""",
+        """CREATE TABLE IF NOT EXISTS win_scores (
+            lead_id BIGINT PRIMARY KEY,
+            score INTEGER NOT NULL,
+            qualified BOOLEAN NOT NULL DEFAULT FALSE,
+            breakdown_json TEXT NOT NULL DEFAULT '{}',
+            threshold INTEGER NOT NULL DEFAULT 80,
+            updated_at TEXT NOT NULL
+        )""",
+        """CREATE TABLE IF NOT EXISTS offers (
+            lead_id BIGINT PRIMARY KEY,
+            payload_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )""",
+        """CREATE TABLE IF NOT EXISTS pricing_table (
+            service_id TEXT PRIMARY KEY,
+            label TEXT NOT NULL,
+            price_low INTEGER NOT NULL,
+            price_high INTEGER NOT NULL,
+            benchmark TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )""",
+        """CREATE TABLE IF NOT EXISTS fetch_cache (
+            url TEXT PRIMARY KEY,
+            status INTEGER NOT NULL,
+            body TEXT NOT NULL,
+            fetched_at TEXT NOT NULL
+        )""",
+        """CREATE TABLE IF NOT EXISTS community_sources (
+            community_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            adapter TEXT NOT NULL,
+            url TEXT NOT NULL,
+            keywords_json TEXT NOT NULL DEFAULT '[]',
+            enabled BOOLEAN NOT NULL DEFAULT TRUE,
+            last_run_at TEXT,
+            last_status TEXT NOT NULL DEFAULT 'idle',
+            last_error TEXT NOT NULL DEFAULT '',
+            signal_count INTEGER NOT NULL DEFAULT 0,
+            qualified_yield INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+        )""",
+        """CREATE TABLE IF NOT EXISTS filter_presets (
+            preset_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            owner_label TEXT NOT NULL DEFAULT 'owner',
+            filters_json TEXT NOT NULL DEFAULT '{}',
+            updated_at TEXT NOT NULL
+        )""",
+        """CREATE TABLE IF NOT EXISTS motions (
+            motion_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            signal_type TEXT NOT NULL,
+            steps_json TEXT NOT NULL DEFAULT '[]',
+            updated_at TEXT NOT NULL
+        )""",
+        "ALTER TABLE intent_signals ADD COLUMN IF NOT EXISTS work_mode TEXT NOT NULL DEFAULT 'unknown'",
+        "ALTER TABLE intent_signals ADD COLUMN IF NOT EXISTS signal_type TEXT NOT NULL DEFAULT 'pain'",
+        "ALTER TABLE intent_signals ADD COLUMN IF NOT EXISTS community_id TEXT NOT NULL DEFAULT ''",
+        """CREATE TABLE IF NOT EXISTS dossier_people (
+            id BIGSERIAL PRIMARY KEY,
+            lead_id BIGINT NOT NULL,
+            name TEXT NOT NULL,
+            role TEXT NOT NULL DEFAULT '',
+            linkedin_url TEXT NOT NULL DEFAULT '',
+            x_url TEXT NOT NULL DEFAULT '',
+            github_url TEXT NOT NULL DEFAULT '',
+            source_url TEXT NOT NULL,
+            fetched_at TEXT NOT NULL
         )""",
     )
     for statement in statements:

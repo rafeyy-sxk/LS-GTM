@@ -21,7 +21,7 @@ export default function RepliesPage() {
   return (
     <div>
       <div className="mb-4 flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Replies</h1>
+        <h1 className="page-title">Replies</h1>
         <button
           className={cnButton("quiet")}
           type="button"
@@ -42,7 +42,7 @@ export default function RepliesPage() {
               <div className="font-medium">{reply.sender_email}</div>
               <Pill>{reply.classification}</Pill>
             </div>
-            <div className="text-sm text-[var(--muted)]">{reply.subject}</div>
+            <div className="text-sm text-muted-foreground">{reply.subject}</div>
             <p className="mt-2 text-sm">{reply.body}</p>
           </Card>
         ))}

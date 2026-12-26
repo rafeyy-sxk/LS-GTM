@@ -17,14 +17,14 @@ export default function LinkedInPage() {
   }, []);
   return (
     <div>
-      <h1 className="mb-2 text-2xl font-semibold">LinkedIn tasks</h1>
-      <p className="mb-4 text-sm text-[var(--muted)]">Manual only. Copy the note, open the profile, and mark the status yourself. No scraping or automation.</p>
+      <h1 className="page-title mb-2">LinkedIn tasks</h1>
+      <p className="mb-4 text-sm text-muted-foreground">Manual only. Copy the note, open the profile, and mark the status yourself. No scraping or automation.</p>
       <div className="grid gap-3">
         {tasks.length === 0 && <Card>No LinkedIn tasks yet. Create one from a lead drawer.</Card>}
         {tasks.map((task) => (
           <Card key={task.id}>
             <p className="text-sm">{task.connection_note}</p>
-            <p className="mt-2 text-sm text-[var(--muted)]">{task.dm_text}</p>
+            <p className="mt-2 text-sm text-muted-foreground">{task.dm_text}</p>
             <div className="mt-3 flex flex-wrap gap-2">
               <button className={cnButton("quiet")} type="button" onClick={() => navigator.clipboard.writeText(task.connection_note)}>Copy note</button>
               {task.profile_url && <a className={cnButton("quiet")} href={task.profile_url} target="_blank" rel="noreferrer">Open profile</a>}
