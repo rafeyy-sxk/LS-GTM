@@ -10,7 +10,6 @@ from typing import Any, Union
 
 from lsgtm.migrations import POSTGRES_SCHEMA, SQLITE_SCHEMA, migrate_sqlite_schema
 
-
 DEFAULT_DB_PATH = Path(__file__).resolve().parents[2] / "data" / "lsgtm.sqlite3"
 SCHEMA = SQLITE_SCHEMA
 DatabaseTarget = Union[str, Path]

@@ -6,6 +6,7 @@
     <meta name="csrf-token" content="__LSGTM_CSRF_TOKEN__">
     <title>Sign in | LS-GTM</title>
     <link rel="stylesheet" href="/styles.css">
+    <script src="/config.js"></script>
     <script type="module" src="/login.js"></script>
   </head>
   <body class="auth-body">
@@ -22,20 +23,20 @@
         </a>
 
         <h1 id="auth-heading">Sign in to your workspace</h1>
-        <p class="page-subtitle">Protected by Amazon Cognito. Each account keeps its own Upwork, LinkedIn, and X connections isolated.</p>
+        <p class="page-subtitle" id="auth-subtitle">Local dashboard uses this device only. Hosted Amplify deploys require Amazon Cognito email sign-in.</p>
 
         <form id="login-form" class="auth-form">
           <label for="email">Work email
-            <input id="email" name="email" type="email" autocomplete="username" placeholder="abdulrafeyy23@gmail.com" required>
+            <input id="email" name="email" type="email" autocomplete="username" placeholder="you@company.com" required>
           </label>
           <label for="password">Password
             <input id="password" name="password" type="password" autocomplete="current-password" required>
           </label>
-          <button class="button button-primary auth-submit" type="submit">Continue</button>
+          <button class="button button-primary auth-submit" type="submit">Sign in</button>
         </form>
 
         <p id="auth-message" class="status-message" role="status" aria-live="polite"></p>
-        <p class="auth-footnote">Passwords are never stored in the repository. Set or reset accounts inside the AWS Cognito user pool.</p>
+        <p class="auth-footnote">Passwords are never stored in this repository. Create or reset hosted accounts in the Amazon Cognito user pool.</p>
       </section>
     </main>
   </body>

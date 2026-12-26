@@ -17,6 +17,7 @@ from lsgtm.repository import (
     list_leads,
     set_do_not_contact,
 )
+from lsgtm.web import create_dashboard_server
 from lsgtm.workflow import (
     ALLOWED_STAGES,
     CHANNELS,
@@ -25,13 +26,12 @@ from lsgtm.workflow import (
     review_draft,
     transition_lead,
 )
-from lsgtm.web import create_dashboard_server
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="lsgtm",
-        description="Local-first lead research and CRM. No outreach is sent.",
+        description="LS-GTM lead research, CRM, and approval-gated outreach.",
     )
     parser.add_argument(
         "--db",
@@ -43,6 +43,10 @@ def build_parser() -> argparse.ArgumentParser:
     serve = commands.add_parser("serve", help="Run the local CRM dashboard")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8765)
+    serve.add_argument("--seed-demo", action="store_true")
+    commands.add_parser("seed-demo", help="Load realistic local demo records")
+    worker = commands.add_parser("worker", help="Run discovery, send queue, replies, or daily health")
+    worker.add_argument("--job", choices=["hourly", "daily", "send", "replies"], default="hourly")
 
     company = commands.add_parser("company", help="Manage companies")
     company_commands = company.add_subparsers(dest="company_command", required=True)
@@ -114,6 +118,14 @@ def run_command(args: argparse.Namespace) -> object:
 
     if args.command == "init":
         return {"database": str(db_path), "initialized": True}
+    if args.command == "seed-demo":
+        from lsgtm.demo import seed_demo_data
+
+        return seed_demo_data(db_path)
+    if args.command == "worker":
+        from lsgtm.pipeline import run_scheduler_tick
+
+        return run_scheduler_tick(db_path, job=args.job)
     if args.command == "company":
         if args.company_command == "add":
             company_id = add_company(db_path, args.name, args.domain)
@@ -172,6 +184,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "serve":
         try:
+            if getattr(args, "seed_demo", False):
+                import os
+
+                os.environ["LSGTM_SEED_DEMO"] = "1"
             server = create_dashboard_server(args.db, args.host, args.port)
         except (ValueError, DatabaseError, sqlite3.Error, OSError) as error:
             print(f"Error: {error}", file=sys.stderr)

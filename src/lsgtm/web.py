@@ -13,6 +13,26 @@ from lsgtm.ai_telemetry import AiTelemetryStore
 from lsgtm.channels import get_channel_status, list_channel_statuses
 from lsgtm.controls import get_controls, list_alerts, update_controls
 from lsgtm.db import DatabaseError, DatabaseTarget, initialize_database, resolve_database_target
+from lsgtm.demo import seed_demo_data
+from lsgtm.enrichment import enrich_lead
+from lsgtm.inbox import poll_inbox
+from lsgtm.outreach import (
+    approve_queue_send,
+    handle_unsubscribe_token,
+    list_send_queue,
+    process_send_queue,
+)
+from lsgtm.pipeline import run_scheduler_tick
+from lsgtm.repository import (
+    add_activity,
+    add_evidence,
+    add_lead_with_company,
+    dashboard_summary,
+    get_lead,
+    list_drafts,
+    search_leads,
+    set_do_not_contact,
+)
 from lsgtm.safeguards import (
     add_suppression,
     apply_reaudit_cooldown,
@@ -26,34 +46,22 @@ from lsgtm.safeguards import (
 )
 from lsgtm.signals import (
     add_niche_keyword,
+    convert_signal_to_lead,
     delete_niche_keyword,
     fetch_hn_algolia_signals,
     list_buying_signals,
     list_niche_keywords,
     record_buying_signal,
 )
+from lsgtm.sources import fetch_reddit_signals, import_signals_csv, import_upwork_jobs_as_signals
 from lsgtm.upwork import (
     build_authorization_url,
     complete_oauth_callback,
     disconnect_upwork,
     get_upwork_status,
     list_upwork_jobs,
-)
-from lsgtm.repository import (
-    add_activity,
-    add_evidence,
-    add_lead_with_company,
-    dashboard_summary,
-    get_lead,
-    list_drafts,
-    search_leads,
-    set_do_not_contact,
-)
-from lsgtm.workflow import (
-    create_outreach_draft,
-    qualify_lead,
-    review_draft,
-    transition_lead,
+    load_upwork_access_token,
+    sync_marketplace_jobs,
 )
 from lsgtm.web_protocol import (
     CHANNEL_STATUS_ROUTE,
@@ -62,16 +70,24 @@ from lsgtm.web_protocol import (
     LEAD_ROUTE,
     MAX_BODY_SIZE,
     QUALIFICATIONS,
+    QUEUE_SEND_ROUTE,
     REVIEW_STATUSES,
-    STATIC_FILES,
+    SIGNAL_CONVERT_ROUTE,
     STAGES,
+    STATIC_FILES,
+    UNSUBSCRIBE_ROUTE,
     RequestBodyTooLarge,
     parse_path_and_query,
     parse_resource_id,
     query_int,
     query_text,
 )
-
+from lsgtm.workflow import (
+    create_outreach_draft,
+    qualify_lead,
+    review_draft,
+    transition_lead,
+)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -85,6 +101,8 @@ class DashboardServer(ThreadingHTTPServer):
             raise ValueError("The personal dashboard can only bind to 127.0.0.1.")
         self.db_path = resolve_database_target(db_path)
         initialize_database(self.db_path)
+        if os.environ.get("LSGTM_SEED_DEMO", "").strip().lower() in {"1", "true", "yes"}:
+            seed_demo_data(self.db_path)
         self.csrf_token = secrets.token_urlsafe(32)
         super().__init__((host, port), DashboardHandler)
 
@@ -180,6 +198,20 @@ class DashboardHandler(BaseHTTPRequestHandler):
             )
             self._send(HTTPStatus.OK, page.encode("utf-8"), "text/html; charset=utf-8")
             return
+        unsubscribe_match = UNSUBSCRIBE_ROUTE.fullmatch(path)
+        if unsubscribe_match:
+            try:
+                result = handle_unsubscribe_token(self.server.db_path, unsubscribe_match.group(1))
+            except ValueError as error:
+                self._error(HTTPStatus.BAD_REQUEST, str(error))
+                return
+            body = (
+                "<!doctype html><html><body><h1>You are unsubscribed</h1>"
+                f"<p>{result['sender_email']} will not receive further outreach.</p>"
+                "</body></html>"
+            ).encode()
+            self._send(HTTPStatus.OK, body, "text/html; charset=utf-8")
+            return
         if path in {"/", "/index.html"}:
             try:
                 body = (STATIC_DIR / "index.html").read_bytes()
@@ -214,9 +246,24 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/summary":
                 summary = dashboard_summary(self.server.db_path)
-                summary["controls"] = get_controls(self.server.db_path)
+                controls = get_controls(self.server.db_path)
+                summary["controls"] = controls
                 summary["budget"] = check_cost_circuit_breaker(self.server.db_path)
                 summary["alerts"] = list_alerts(self.server.db_path, limit=10)
+                summary["outbox"] = list_send_queue(self.server.db_path, limit=50)
+                mode = str(controls["outreach_mode"])
+                if mode == "PAUSED":
+                    badge = f"Paused · {controls.get('pause_reason') or 'outreach halted'}"
+                elif mode == "AUTO_SEND":
+                    badge = (
+                        f"Auto-send · {controls['sends_per_inbox_min']}–"
+                        f"{controls['sends_per_inbox_max']}/inbox/day"
+                    )
+                else:
+                    badge = "Draft only · human approval required"
+                if not controls["discovery_enabled"]:
+                    badge += " · discovery paused"
+                summary["status_badge"] = badge
                 self._json(HTTPStatus.OK, summary)
                 return
             if path == "/api/controls":
@@ -294,6 +341,18 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/keywords":
                 self._json(HTTPStatus.OK, list_niche_keywords(self.server.db_path))
+                return
+            if path == "/api/outbox":
+                self._json(HTTPStatus.OK, list_send_queue(self.server.db_path, limit=100))
+                return
+            if path == "/api/replies":
+                from lsgtm.db import database
+
+                with database(self.server.db_path) as connection:
+                    rows = connection.execute(
+                        "SELECT * FROM reply_events ORDER BY id DESC LIMIT 100"
+                    ).fetchall()
+                self._json(HTTPStatus.OK, [dict(row) for row in rows])
                 return
             if path == "/api/signals":
                 source = query_text(query, "source")
@@ -549,6 +608,86 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._json(HTTPStatus.CREATED, record)
             return
 
+        convert_match = SIGNAL_CONVERT_ROUTE.fullmatch(path)
+        if convert_match:
+            self._json(
+                HTTPStatus.OK,
+                convert_signal_to_lead(
+                    self.server.db_path,
+                    parse_resource_id(convert_match.group(1)),
+                    owner_id=self._owner_id(),
+                    contact_name=self._string(payload, "contact_name", required=False),
+                    service_interest=self._string(payload, "service_interest", required=False),
+                ),
+            )
+            return
+
+        if path == "/api/signals/import/csv":
+            self._json(
+                HTTPStatus.OK,
+                import_signals_csv(
+                    self.server.db_path,
+                    self._string(payload, "csv"),
+                    owner_id=self._owner_id(),
+                ),
+            )
+            return
+
+        if path == "/api/signals/pull/reddit":
+            limit_raw = payload.get("limit", 10)
+            if isinstance(limit_raw, bool) or not isinstance(limit_raw, int):
+                raise ValueError("limit must be a whole number.")
+            self._json(
+                HTTPStatus.OK,
+                fetch_reddit_signals(
+                    self.server.db_path,
+                    self._string(payload, "query"),
+                    limit=limit_raw,
+                    subreddit=self._string(payload, "subreddit", required=False),
+                    owner_id=self._owner_id(),
+                ),
+            )
+            return
+
+        if path == "/api/integrations/upwork/sync":
+            token = load_upwork_access_token(self._owner_id())
+            if not token:
+                raise ValueError("Connect Upwork before syncing jobs.")
+            synced = sync_marketplace_jobs(
+                self.server.db_path,
+                self._owner_id(),
+                token,
+                query=self._string(payload, "query", required=False),
+            )
+            imported = import_upwork_jobs_as_signals(self.server.db_path, self._owner_id())
+            self._json(HTTPStatus.OK, {"sync": synced, "signals": imported})
+            return
+
+        queue_match = QUEUE_SEND_ROUTE.fullmatch(path)
+        if queue_match:
+            approved = approve_queue_send(
+                self.server.db_path, parse_resource_id(queue_match.group(1))
+            )
+            processed = process_send_queue(self.server.db_path)
+            self._json(HTTPStatus.OK, {"queue_item": approved, "processed": processed})
+            return
+
+        if path == "/api/outbox/process":
+            self._json(HTTPStatus.OK, process_send_queue(self.server.db_path))
+            return
+
+        if path == "/api/inbox/poll":
+            self._json(HTTPStatus.OK, poll_inbox(self.server.db_path))
+            return
+
+        if path == "/api/scheduler/run":
+            job = self._string(payload, "job", required=False) or "hourly"
+            self._json(
+                HTTPStatus.OK,
+                run_scheduler_tick(self.server.db_path, job=job, owner_id=self._owner_id()),
+            )
+            return
+
         if path == "/api/signals/pull/hn":
             limit_raw = payload.get("limit", 15)
             if isinstance(limit_raw, bool) or not isinstance(limit_raw, int):
@@ -654,6 +793,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
             model = self._string(payload, "ollama_model", required=False)
             result = create_outreach_draft(self.server.db_path, lead_id, channel, model)
             self._json(HTTPStatus.CREATED, result)
+        elif action == "enrich":
+            self._json(
+                HTTPStatus.OK,
+                enrich_lead(
+                    self.server.db_path,
+                    lead_id,
+                    owner_id=self._owner_id(),
+                    fetch_website=False,
+                ),
+            )
 
 
 def create_dashboard_server(

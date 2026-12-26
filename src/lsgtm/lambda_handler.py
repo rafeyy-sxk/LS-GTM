@@ -10,6 +10,10 @@ from lsgtm.ai_telemetry import AiTelemetryStore
 from lsgtm.channels import get_channel_status, list_channel_statuses
 from lsgtm.controls import get_controls, list_alerts, update_controls
 from lsgtm.db import DatabaseError, initialize_database, resolve_database_target
+from lsgtm.enrichment import enrich_lead
+from lsgtm.inbox import poll_inbox
+from lsgtm.outreach import approve_queue_send, list_send_queue, process_send_queue
+from lsgtm.pipeline import run_scheduler_tick
 from lsgtm.repository import (
     add_activity,
     add_evidence,
@@ -31,6 +35,8 @@ from lsgtm.safeguards import (
     run_domain_deliverability_checks,
     upsert_sending_domain,
 )
+from lsgtm.signals import convert_signal_to_lead, fetch_hn_algolia_signals, list_buying_signals
+from lsgtm.sources import fetch_reddit_signals, import_signals_csv
 from lsgtm.upwork import (
     build_authorization_url,
     complete_oauth_callback,
@@ -48,8 +54,8 @@ from lsgtm.web_protocol import (
     STAGES,
     parse_resource_id,
 )
+from lsgtm.webhook_auth import webhook_authorized
 from lsgtm.workflow import create_outreach_draft, qualify_lead, review_draft, transition_lead
-
 
 _INITIALIZED_TARGETS: set[str] = set()
 
@@ -149,8 +155,25 @@ def handler(event: dict[str, Any], context: Any = None, *, db_target: object | N
     resolved_db = resolve_database_target(db_target)  # type: ignore[arg-type]
     _ensure_initialized(resolved_db)
 
-    # Reply webhook may be authenticated by API Gateway / HMAC signature outside Cognito.
+    # Reply webhook is authenticated by WEBHOOK_SECRET / HMAC, not Cognito.
     if path == "/api/webhooks/reply" and method == "POST":
+        headers = event.get("headers") if isinstance(event.get("headers"), dict) else {}
+        lowered = {str(key).lower(): str(value) for key, value in headers.items()}
+        raw_body = event.get("body") or ""
+        if event.get("isBase64Encoded") and isinstance(raw_body, str):
+            try:
+                raw_bytes = base64.b64decode(raw_body)
+            except ValueError:
+                raw_bytes = b""
+        else:
+            raw_bytes = str(raw_body).encode("utf-8")
+        if not webhook_authorized(
+            provided_secret=lowered.get("x-lsgtm-webhook-secret", ""),
+            provided_signature=lowered.get("x-lsgtm-signature", ""),
+            body=raw_bytes,
+            require_configured=True,
+        ):
+            return _response(HTTPStatus.UNAUTHORIZED, {"error": "Webhook authentication failed."})
         try:
             payload = _parse_body(event)
             is_hard_bounce = payload.get("is_hard_bounce", False)
@@ -219,11 +242,12 @@ def _handle_get(
             return _response(HTTPStatus.NOT_FOUND, {"error": "Channel not found."})
         return _response(HTTPStatus.OK, status)
     if path == "/api/summary":
-        summary = dashboard_summary(db_target)  # type: ignore[arg-type]
+        summary = dashboard_summary(db_target, owner_id=owner_id)  # type: ignore[arg-type]
         summary["controls"] = get_controls(db_target)  # type: ignore[arg-type]
         summary["budget"] = check_cost_circuit_breaker(db_target)  # type: ignore[arg-type]
         summary["alerts"] = list_alerts(db_target, limit=10)  # type: ignore[arg-type]
         summary["owner_id"] = owner_id
+        summary["outbox"] = list_send_queue(db_target, owner_id=owner_id)  # type: ignore[arg-type]
         return _response(HTTPStatus.OK, summary)
     if path == "/api/controls":
         return _response(HTTPStatus.OK, get_controls(db_target))  # type: ignore[arg-type]
@@ -277,18 +301,34 @@ def _handle_get(
                 _query_param(event, "q"),
                 _query_int(event, "page", 1),
                 _query_int(event, "page_size", 25),
+                owner_id=owner_id,
             ),
         )
     if path == "/api/drafts":
         status = _query_param(event, "status")
         if status and status not in REVIEW_STATUSES:
             raise ValueError("Unknown draft status.")
-        return _response(HTTPStatus.OK, list_drafts(db_target, status=status, limit=100))  # type: ignore[arg-type]
+        return _response(
+            HTTPStatus.OK,
+            list_drafts(db_target, status=status, limit=100, owner_id=owner_id),  # type: ignore[arg-type]
+        )
+    if path == "/api/signals":
+        return _response(
+            HTTPStatus.OK,
+            list_buying_signals(
+                db_target,  # type: ignore[arg-type]
+                source=_query_param(event, "source"),
+                qualified_only=_query_param(event, "qualified_only") == "true",
+                owner_id=owner_id,
+            ),
+        )
+    if path == "/api/outbox":
+        return _response(HTTPStatus.OK, list_send_queue(db_target, owner_id=owner_id))  # type: ignore[arg-type]
     lead_match = LEAD_ROUTE.fullmatch(path)
     if lead_match and lead_match.group(2) is None:
         return _response(
             HTTPStatus.OK,
-            get_lead(db_target, parse_resource_id(lead_match.group(1))),  # type: ignore[arg-type]
+            get_lead(db_target, parse_resource_id(lead_match.group(1)), owner_id=owner_id),  # type: ignore[arg-type]
         )
     return _response(HTTPStatus.NOT_FOUND, {"error": "Route not found."})
 
@@ -296,6 +336,54 @@ def _handle_get(
 def _handle_post(
     db_target: object, owner_id: str, path: str, payload: dict[str, object]
 ) -> dict[str, object]:
+    if path == "/api/signals/pull/hn":
+        limit_raw = payload.get("limit", 15)
+        if isinstance(limit_raw, bool) or not isinstance(limit_raw, int):
+            raise ValueError("limit must be a whole number.")
+        return _response(
+            HTTPStatus.OK,
+            fetch_hn_algolia_signals(
+                db_target,  # type: ignore[arg-type]
+                _string(payload, "query"),
+                limit=limit_raw,
+                owner_id=owner_id,
+            ),
+        )
+    if path == "/api/signals/pull/reddit":
+        return _response(
+            HTTPStatus.OK,
+            fetch_reddit_signals(
+                db_target,  # type: ignore[arg-type]
+                _string(payload, "query"),
+                owner_id=owner_id,
+            ),
+        )
+    if path == "/api/signals/import/csv":
+        return _response(
+            HTTPStatus.OK,
+            import_signals_csv(db_target, _string(payload, "csv"), owner_id=owner_id),  # type: ignore[arg-type]
+        )
+    if path.startswith("/api/signals/") and path.endswith("/convert"):
+        signal_id = parse_resource_id(path.split("/")[3])
+        return _response(
+            HTTPStatus.OK,
+            convert_signal_to_lead(db_target, signal_id, owner_id=owner_id),  # type: ignore[arg-type]
+        )
+    if path == "/api/outbox/process":
+        return _response(HTTPStatus.OK, process_send_queue(db_target, owner_id=owner_id))  # type: ignore[arg-type]
+    if path.startswith("/api/outbox/") and path.endswith("/send"):
+        queue_id = parse_resource_id(path.split("/")[3])
+        approved = approve_queue_send(db_target, queue_id)  # type: ignore[arg-type]
+        processed = process_send_queue(db_target, owner_id=owner_id)  # type: ignore[arg-type]
+        return _response(HTTPStatus.OK, {"queue_item": approved, "processed": processed})
+    if path == "/api/inbox/poll":
+        return _response(HTTPStatus.OK, poll_inbox(db_target))  # type: ignore[arg-type]
+    if path == "/api/scheduler/run":
+        job = _string(payload, "job", required=False) or "hourly"
+        return _response(
+            HTTPStatus.OK,
+            run_scheduler_tick(db_target, job=job, owner_id=owner_id),  # type: ignore[arg-type]
+        )
     if path == "/api/integrations/upwork/connect":
         return _response(HTTPStatus.OK, build_authorization_url(db_target, owner_id))  # type: ignore[arg-type]
     if path == "/api/integrations/upwork/callback":
@@ -349,6 +437,7 @@ def _handle_post(
             _string(payload, "role", required=False),
             _string(payload, "service_interest"),
             _string(payload, "email", required=False),
+            owner_id=owner_id,
         )
         return _response(HTTPStatus.CREATED, {"company_id": company_id, "lead_id": lead_id})
     draft_match = DRAFT_REVIEW_ROUTE.fullmatch(path)
@@ -426,5 +515,10 @@ def _handle_post(
                 _string(payload, "channel"),
                 _string(payload, "ollama_model", required=False),
             ),
+        )
+    if action == "enrich":
+        return _response(
+            HTTPStatus.OK,
+            enrich_lead(db_target, lead_id, owner_id=owner_id, fetch_website=False),  # type: ignore[arg-type]
         )
     return _response(HTTPStatus.NOT_FOUND, {"error": "Route not found."})

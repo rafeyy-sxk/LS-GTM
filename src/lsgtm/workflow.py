@@ -8,7 +8,6 @@ from lsgtm.db import database
 from lsgtm.repository import get_lead, now
 from lsgtm.safeguards import is_suppressed
 
-
 ALLOWED_STAGES = {"new", "researching", "qualified", "proposal", "won", "lost"}
 STAGE_TRANSITIONS = {
     "new": {"researching", "lost"},
@@ -190,6 +189,20 @@ def review_draft(
             "INSERT INTO activities (lead_id, activity_type, note, created_at) VALUES (?, ?, ?, ?)",
             (row["lead_id"], "draft_review", f"Draft {draft_id}: {decision}", now()),
         )
-        return dict(
+        reviewed = dict(
             connection.execute("SELECT * FROM drafts WHERE id = ?", (draft_id,)).fetchone()
         )
+    if decision == "approved" and str(reviewed.get("channel")) == "email":
+        from lsgtm.outreach import create_followup_sequence
+
+        lead = get_lead(db_path, int(reviewed["lead_id"]))
+        subject = f"Quick question about {lead.get('company_name') or 'your team'}"
+        create_followup_sequence(
+            db_path,
+            int(reviewed["lead_id"]),
+            draft_id,
+            subject=subject,
+            body=str(reviewed["body"]),
+            owner_id=str(reviewed.get("owner_id") or "local"),
+        )
+    return reviewed

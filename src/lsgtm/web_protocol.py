@@ -3,10 +3,14 @@ from __future__ import annotations
 import re
 from urllib.parse import parse_qs, urlsplit
 
-
-MAX_BODY_SIZE = 16_384
-LEAD_ROUTE = re.compile(r"^/api/leads/(\d+)(?:/(evidence|activities|qualification|stage|suppress|cooldown|drafts))?$")
+MAX_BODY_SIZE = 262_144
+LEAD_ROUTE = re.compile(
+    r"^/api/leads/(\d+)(?:/(evidence|activities|qualification|stage|suppress|cooldown|drafts|enrich))?$"
+)
 DRAFT_REVIEW_ROUTE = re.compile(r"^/api/drafts/(\d+)/review$")
+SIGNAL_CONVERT_ROUTE = re.compile(r"^/api/signals/(\d+)/convert$")
+QUEUE_SEND_ROUTE = re.compile(r"^/api/outbox/(\d+)/send$")
+UNSUBSCRIBE_ROUTE = re.compile(r"^/unsubscribe/([A-Za-z0-9_-]+)$")
 CHANNEL_STATUS_ROUTE = re.compile(r"^/api/channels/([a-z0-9_-]+)/status$")
 KEYWORD_ROUTE = re.compile(r"^/api/keywords/(\d+)$")
 STATIC_FILES = {
@@ -14,6 +18,7 @@ STATIC_FILES = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/lead-detail.js": ("lead-detail.js", "text/javascript; charset=utf-8"),
     "/login.js": ("login.js", "text/javascript; charset=utf-8"),
+    "/config.js": ("config.js", "text/javascript; charset=utf-8"),
 }
 STAGES = {"new", "researching", "qualified", "proposal", "won", "lost"}
 QUALIFICATIONS = {"pending", "qualified", "not_fit"}

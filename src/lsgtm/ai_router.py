@@ -5,7 +5,7 @@ import os
 import socket
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal, InvalidOperation, ROUND_CEILING
+from decimal import ROUND_CEILING, Decimal, InvalidOperation
 from html.parser import HTMLParser
 from typing import Callable
 from urllib.error import HTTPError, URLError
@@ -16,7 +16,6 @@ from jinja2 import Environment, StrictUndefined
 
 from lsgtm.ai_telemetry import AiTelemetryStore
 from lsgtm.repository import normalize_domain
-
 
 TIER_ZERO = frozenset({"strip_html", "normalize_domain", "render_template"})
 TIER_ONE = frozenset(
@@ -76,7 +75,7 @@ class AIProvider:
 
     def maximum_cost(self, messages: list[dict[str, str]], max_tokens: int) -> Decimal:
         if self.free_tier:
-            return Decimal("0")
+            return Decimal(0)
         if (
             self.input_usd_per_million_tokens is None
             or self.output_usd_per_million_tokens is None
@@ -92,7 +91,7 @@ class AIProvider:
 
     def actual_cost(self, input_tokens: int, output_tokens: int) -> Decimal:
         if self.free_tier:
-            return Decimal("0")
+            return Decimal(0)
         if (
             self.input_usd_per_million_tokens is None
             or self.output_usd_per_million_tokens is None
@@ -109,13 +108,13 @@ class AIProvider:
 class AIRouterConfig:
     local_provider: AIProvider
     cloud_providers: tuple[AIProvider, ...]
-    daily_budget_usd: Decimal = Decimal("0")
+    daily_budget_usd: Decimal = Decimal(0)
     timeout_seconds: int = 30
     cooldown_base_seconds: int = 30
     cooldown_max_seconds: int = 1800
 
     @classmethod
-    def from_env(cls) -> "AIRouterConfig":
+    def from_env(cls) -> AIRouterConfig:
         try:
             from dotenv import load_dotenv
         except ImportError as error:
@@ -309,7 +308,7 @@ class AIRouter:
             if provider.name == "ollama":
                 payload["reasoning_effort"] = "none"
             try:
-                status, headers, body = self.transport(
+                status, _headers, body = self.transport(
                     provider, payload, self.config.timeout_seconds
                 )
             except (URLError, TimeoutError, OSError, socket.timeout):

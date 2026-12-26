@@ -12,9 +12,11 @@ class DatabaseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary_directory:
             db_path = Path(temporary_directory) / "crm.sqlite3"
 
-            with patch("lsgtm.db.SCHEMA", "CREATE TABLE partial_table (id INTEGER); INVALID SQL;"):
-                with self.assertRaises(sqlite3.OperationalError):
-                    initialize_database(db_path)
+            with (
+                patch("lsgtm.db.SCHEMA", "CREATE TABLE partial_table (id INTEGER); INVALID SQL;"),
+                self.assertRaises(sqlite3.OperationalError),
+            ):
+                initialize_database(db_path)
 
             with database(db_path) as connection:
                 tables = connection.execute(

@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from lsgtm.db import DatabaseTarget, database
-
+from lsgtm.secrets import delete_secret, get_json_secret, put_json_secret
 
 UPWORK_AUTHORIZE_URL = "https://www.upwork.com/ab/account-security/oauth2/authorize"
 UPWORK_TOKEN_URL = "https://www.upwork.com/api/v3/oauth2/token"
@@ -112,16 +112,31 @@ def _http_transport(
         return 503, {"error": "upwork_network_unavailable"}
 
 
+def _token_ref(owner_id: str) -> str:
+    return f"lsgtm/upwork/{owner_id}/tokens"
+
+
 def _default_token_ref_writer(owner_id: str, token_payload: dict[str, object]) -> tuple[str, str]:
-    # Placeholder reference for AWS Secrets Manager / KMS integration.
-    # Never persist raw access or refresh tokens in the SQL database.
-    prefix = f"secretsmanager://lsgtm/upwork/{owner_id}"
+    # Persist tokens in the secret store only. SQL keeps opaque references.
+    ref = _token_ref(owner_id)
+    put_json_secret(
+        ref,
+        {
+            "access_token": str(token_payload.get("access_token") or ""),
+            "refresh_token": str(token_payload.get("refresh_token") or ""),
+        },
+    )
     has_access = bool(token_payload.get("access_token"))
     has_refresh = bool(token_payload.get("refresh_token"))
     return (
-        f"{prefix}/access_token" if has_access else "",
-        f"{prefix}/refresh_token" if has_refresh else "",
+        f"{ref}#access_token" if has_access else "",
+        f"{ref}#refresh_token" if has_refresh else "",
     )
+
+
+def load_upwork_access_token(owner_id: str) -> str:
+    payload = get_json_secret(_token_ref(owner_id))
+    return str(payload.get("access_token") or "")
 
 
 def _validate_owner_id(owner_id: str) -> str:
@@ -484,6 +499,7 @@ def list_upwork_jobs(
 
 def disconnect_upwork(db_target: DatabaseTarget, owner_id: str) -> dict[str, object]:
     clean_owner = _validate_owner_id(owner_id)
+    delete_secret(_token_ref(clean_owner))
     timestamp = _now_iso()
     with database(db_target) as connection:
         connection.execute(

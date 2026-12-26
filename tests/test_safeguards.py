@@ -210,7 +210,12 @@ class SafeguardsTests(unittest.TestCase):
                 return ["v=DMARC1; p=quarantine; rua=mailto:dmarc@good.example"]
             return []
 
-        ok_report = run_domain_deliverability_checks(self.db_path, dns_lookup=healthy_dns)
+        def clean_blacklist(domain: str) -> dict[str, object]:
+            return {"domain": domain, "listed": False, "status": "clean", "lists": []}
+
+        ok_report = run_domain_deliverability_checks(
+            self.db_path, dns_lookup=healthy_dns, blacklist_check=clean_blacklist
+        )
         self.assertTrue(ok_report["all_passed"])
         self.assertFalse(ok_report["outreach_paused"])
         self.assertEqual(get_controls(self.db_path)["outreach_mode"], "AUTO_SEND")
@@ -229,7 +234,9 @@ class SafeguardsTests(unittest.TestCase):
                 return []
             return healthy_dns(name)
 
-        fail_report = run_domain_deliverability_checks(self.db_path, dns_lookup=mixed_dns)
+        fail_report = run_domain_deliverability_checks(
+            self.db_path, dns_lookup=mixed_dns, blacklist_check=clean_blacklist
+        )
         self.assertFalse(fail_report["all_passed"])
         self.assertTrue(fail_report["outreach_paused"])
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from lsgtm.lambda_handler import handler
@@ -70,18 +71,18 @@ class LambdaHandlerTests(unittest.TestCase):
         self.assertEqual(updated["outreach_mode"], "AUTO_SEND")
 
     def test_reply_webhook_works_without_cognito_and_suppresses(self) -> None:
-        resp = handler(
-            _event(
-                "POST",
-                "/api/webhooks/reply",
-                body={
-                    "sender_email": "unsub@lambda.example",
-                    "subject": "Stop",
-                    "body": "Please unsubscribe me",
-                },
-            ),
-            db_target=self.db_path,
+        event = _event(
+            "POST",
+            "/api/webhooks/reply",
+            body={
+                "sender_email": "unsub@lambda.example",
+                "subject": "Stop",
+                "body": "Please unsubscribe me",
+            },
         )
+        event["headers"] = {"x-lsgtm-webhook-secret": "test-webhook-secret"}
+        with unittest.mock.patch.dict("os.environ", {"WEBHOOK_SECRET": "test-webhook-secret"}):
+            resp = handler(event, db_target=self.db_path)
         self.assertEqual(resp["statusCode"], 200)
         payload = json.loads(str(resp["body"]))
         self.assertEqual(payload["classification"], "UNSUBSCRIBE")

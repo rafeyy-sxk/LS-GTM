@@ -2,15 +2,14 @@ from __future__ import annotations
 
 import os
 import re
-import subprocess
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Callable
 
 from lsgtm.controls import get_controls, log_alert, update_controls
 from lsgtm.db import DatabaseTarget, database
+from lsgtm.dnsutil import lookup_a, lookup_txt, reverse_ipv4
 from lsgtm.repository import normalize_domain
-
 
 REPLY_CLASSES = (
     "INTERESTED",
@@ -476,8 +475,8 @@ def check_cost_circuit_breaker(
             "SELECT spent_usd, reserved_usd FROM ai_daily_spend WHERE utc_day = ?",
             (utc_day,),
         ).fetchone()
-    spent = Decimal(str(row["spent_usd"])) if row is not None else Decimal("0")
-    reserved = Decimal(str(row["reserved_usd"])) if row is not None else Decimal("0")
+    spent = Decimal(str(row["spent_usd"])) if row is not None else Decimal(0)
+    reserved = Decimal(str(row["reserved_usd"])) if row is not None else Decimal(0)
     total_spend = spent + reserved
     tripped = total_spend >= cap
 
@@ -511,31 +510,39 @@ def check_cost_circuit_breaker(
 
 
 def default_dns_txt_lookup(name: str) -> list[str]:
-    try:
-        completed = subprocess.run(
-            ["dig", "+short", "TXT", name],
-            capture_output=True,
-            text=True,
-            timeout=5,
-            check=False,
-        )
-        if completed.returncode != 0:
-            return []
-        return [
-            line.strip().strip('"').replace('" "', "")
-            for line in completed.stdout.splitlines()
-            if line.strip()
-        ]
-    except (OSError, subprocess.SubprocessError):
-        return []
+    return lookup_txt(name)
+
+
+def _dnsbl_listed(records: list[str]) -> bool:
+    for record in records:
+        if record.startswith("127.0.0.") and record not in {"127.0.0.0", "127.0.0.1"}:
+            return True
+        if record.startswith("127.0.1."):
+            return True
+    return False
 
 
 def default_blacklist_check(domain: str) -> dict[str, object]:
+    listed_on: list[str] = []
+    domain_lists = ("dbl.spamhaus.org", "multi.surbl.org")
+    for bl in domain_lists:
+        records = lookup_a(f"{domain}.{bl}")
+        if _dnsbl_listed(records):
+            listed_on.append(bl)
+    for ip in lookup_a(domain):
+        reversed_ip = reverse_ipv4(ip)
+        if not reversed_ip:
+            continue
+        for bl in ("zen.spamhaus.org", "bl.spamcop.net"):
+            records = lookup_a(f"{reversed_ip}.{bl}")
+            if _dnsbl_listed(records):
+                listed_on.append(f"{bl}:{ip}")
+    status = "listed" if listed_on else "clean"
     return {
         "domain": domain,
-        "listed": False,
-        "status": "clean_placeholder",
-        "lists": [],
+        "listed": bool(listed_on),
+        "status": status,
+        "lists": listed_on,
     }
 
 
@@ -554,7 +561,7 @@ def upsert_sending_domain(
         raise ValueError("sent_count and bounce_count cannot be negative.")
     selector = dkim_selector.strip() or "default"
     bounce_rate = (
-        Decimal(bounce_count) / Decimal(sent_count) if sent_count > 0 else Decimal("0")
+        Decimal(bounce_count) / Decimal(sent_count) if sent_count > 0 else Decimal(0)
     )
     timestamp = _now_iso()
     with database(db_target) as connection:
@@ -627,7 +634,7 @@ def run_domain_deliverability_checks(
         sent_count = int(entry.get("sent_count") or 0)
         bounce_count = int(entry.get("bounce_count") or 0)
         bounce_rate = (
-            Decimal(bounce_count) / Decimal(sent_count) if sent_count > 0 else Decimal("0")
+            Decimal(bounce_count) / Decimal(sent_count) if sent_count > 0 else Decimal(0)
         ).quantize(Decimal("0.0001"))
         bounce_exceeded = sent_count > 0 and bounce_rate > max_bounce_rate
 

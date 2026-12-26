@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          python -m pip install -U pip
+          python -m pip install -e ".[postgres]" ruff dnspython
+      - name: Ruff
+        run: ruff check src tests
+      - name: Tests
+        env:
+          LSGTM_DISABLE_LLM_AUDIT: "1"
+          LSGTM_ALLOW_REAL_SEND: "0"
+        run: PYTHONPATH=src python -m unittest discover -s tests -v
