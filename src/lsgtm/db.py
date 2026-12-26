@@ -3,7 +3,9 @@ from __future__ import annotations
 import os
 import re
 import sqlite3
-from collections.abc import Iterator, Mapping
+import threading
+import time
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Union
@@ -13,6 +15,9 @@ from lsgtm.migrations import POSTGRES_SCHEMA, SQLITE_SCHEMA, migrate_postgres_sc
 DEFAULT_DB_PATH = Path(__file__).resolve().parents[2] / "data" / "lsgtm.sqlite3"
 SCHEMA = SQLITE_SCHEMA
 DatabaseTarget = Union[str, Path]
+SCHEMA_ADVISORY_LOCK_ID = 87231400
+_INIT_GUARD = threading.Lock()
+_INITIALIZED_TARGETS: set[str] = set()
 
 
 class DatabaseError(RuntimeError):
@@ -172,9 +177,57 @@ def database(db_target: DatabaseTarget) -> Iterator[Any]:
         connection.close()
 
 
-def initialize_database(db_target: DatabaseTarget) -> None:
+def _target_key(db_target: DatabaseTarget) -> str:
+    if _is_postgres(db_target):
+        return str(db_target)
+    return str(Path(db_target).expanduser().resolve())
+
+
+def _error_chain(error: BaseException) -> Iterator[BaseException]:
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen:
+        yield current
+        seen.add(id(current))
+        current = current.__cause__ or current.__context__
+
+
+def is_deadlock_error(error: BaseException) -> bool:
+    for item in _error_chain(error):
+        sqlstate = getattr(item, "sqlstate", None) or getattr(item, "pgcode", None)
+        if sqlstate == "40P01":
+            return True
+        text = str(item).lower()
+        if "40p01" in text or "deadlock detected" in text:
+            return True
+    return False
+
+
+def retry_on_deadlock(operation: Callable[[], Any], *, attempts: int = 5) -> Any:
+    last_error: BaseException | None = None
+    for attempt in range(attempts):
+        try:
+            return operation()
+        except Exception as error:
+            last_error = error
+            if not is_deadlock_error(error) or attempt == attempts - 1:
+                raise
+            time.sleep(0.05 * (attempt + 1))
+    if last_error is not None:
+        raise last_error
+    return None
+
+
+def lock_schema(connection: Any, db_target: DatabaseTarget) -> None:
+    if _is_postgres(db_target):
+        # Transaction-scoped so this works with Supabase/pgbouncer transaction pooling.
+        connection.execute("SELECT pg_advisory_xact_lock(?)", (SCHEMA_ADVISORY_LOCK_ID,))
+
+
+def _apply_schema(db_target: DatabaseTarget) -> None:
     postgres = _is_postgres(db_target)
     with database(db_target) as connection:
+        lock_schema(connection, db_target)
         if not postgres:
             connection.execute("BEGIN")
         schema = POSTGRES_SCHEMA if postgres else SCHEMA
@@ -185,3 +238,14 @@ def initialize_database(db_target: DatabaseTarget) -> None:
             migrate_sqlite_schema(connection)
         else:
             migrate_postgres_schema(connection)
+
+
+def initialize_database(db_target: DatabaseTarget) -> None:
+    key = _target_key(db_target)
+    if key in _INITIALIZED_TARGETS:
+        return
+    with _INIT_GUARD:
+        if key in _INITIALIZED_TARGETS:
+            return
+        retry_on_deadlock(lambda: _apply_schema(db_target))
+        _INITIALIZED_TARGETS.add(key)

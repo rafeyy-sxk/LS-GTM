@@ -11,7 +11,7 @@ export function LazyScene({ points }: { points?: number }) {
   useEffect(() => setEnabled(canUse3d()), []);
   if (!enabled) {
     return (
-      <div className="flex h-64 items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--card)] text-sm text-[var(--muted)]">
+      <div className="flex h-64 items-center justify-center rounded-2xl border border-border bg-card text-sm text-muted-foreground">
         3D view is paused for reduced motion or low-power devices.
       </div>
     );

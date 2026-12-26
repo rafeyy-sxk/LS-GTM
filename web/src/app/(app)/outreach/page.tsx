@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Card, Pill, cnButton } from "@/components/ui";
+import { BrandLogo, EmptyState } from "@/components/brand-assets";
+import { Card, PageHeader, Pill, cnButton } from "@/components/ui";
 import { api } from "@/lib/api";
 
 type QueueItem = {
@@ -28,21 +29,23 @@ export default function OutreachPage() {
 
   return (
     <div>
-      <h1 className="mb-2 text-2xl font-semibold">Outreach queue</h1>
-      <p className="mb-4 text-sm text-[var(--muted)]">Each message needs send approval while outreach is in draft-only mode.</p>
+      <PageHeader title="Outreach queue" description="Each message needs send approval while outreach is in draft-only mode." icon="send" />
       <div className="grid gap-3">
-        {items.length === 0 && <Card>No queued messages. Approve a draft to create the first sequence step.</Card>}
+        {items.length === 0 && <EmptyState icon="mail" title="No queued messages" detail="Approve a draft to create the first sequence step." />}
         {items.map((item) => (
           <Card key={item.id}>
             <div className="flex items-start justify-between gap-3">
-              <div>
-                <div className="font-medium">{item.to_email}</div>
-                <div className="text-sm text-[var(--muted)]">{item.subject}</div>
+              <div className="flex items-start gap-2">
+                <BrandLogo source="gmail" size={22} />
+                <div>
+                  <div className="font-medium">{item.to_email}</div>
+                  <div className="text-sm text-muted-foreground">{item.subject}</div>
+                </div>
               </div>
               <Pill tone={item.status === "sent" ? "green" : "amber"}>{item.status}</Pill>
             </div>
             <p className="mt-3 whitespace-pre-wrap text-sm">{item.body}</p>
-            {item.blocked_reason && <p className="mt-2 text-xs text-[var(--muted)]">Hold: {item.blocked_reason}</p>}
+            {item.blocked_reason && <p className="mt-2 text-xs text-muted-foreground">Hold: {item.blocked_reason}</p>}
             {(item.status === "queued" || item.status === "blocked") && (
               <button
                 className={`${cnButton("primary")} mt-3`}

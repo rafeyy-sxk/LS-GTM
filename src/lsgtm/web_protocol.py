@@ -5,7 +5,7 @@ from urllib.parse import parse_qs, urlsplit
 
 MAX_BODY_SIZE = 262_144
 LEAD_ROUTE = re.compile(
-    r"^/api/leads/(\d+)(?:/(evidence|activities|qualification|stage|suppress|cooldown|drafts|enrich|audit|linkedin))?$"
+    r"^/api/leads/(\d+)(?:/(evidence|activities|qualification|stage|suppress|cooldown|drafts|enrich|audit|linkedin|dossier|brief|offer))?$"
 )
 DRAFT_REVIEW_ROUTE = re.compile(r"^/api/drafts/(\d+)/review$")
 SIGNAL_CONVERT_ROUTE = re.compile(r"^/api/signals/(\d+)/convert$")

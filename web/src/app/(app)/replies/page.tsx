@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Card, Pill, cnButton } from "@/components/ui";
+import { BrandLogo, EmptyState } from "@/components/brand-assets";
+import { Card, PageHeader, Pill, cnButton } from "@/components/ui";
 import { api } from "@/lib/api";
 
 type Reply = { id: number; sender_email: string; classification: string; subject: string; body: string; action_taken: string };
@@ -20,9 +21,11 @@ export default function RepliesPage() {
 
   return (
     <div>
-      <div className="mb-4 flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Replies</h1>
-        <button
+      <PageHeader
+        title="Replies"
+        description="Inbox replies stay classified locally. Nothing is sent from this page."
+        icon="chat-bubble"
+        actions={<button
           className={cnButton("quiet")}
           type="button"
           onClick={async () => {
@@ -32,17 +35,21 @@ export default function RepliesPage() {
           }}
         >
           Poll inbox
-        </button>
-      </div>
+        </button>}
+      />
+      <div className="mb-4 flex items-center gap-2 text-sm"><BrandLogo source="gmail" size={22} /> Gmail</div>
       <div className="grid gap-3">
-        {replies.length === 0 && <Card>No replies ingested yet.</Card>}
+        {replies.length === 0 && <EmptyState icon="chat-bubble" title="No replies ingested yet" />}
         {replies.map((reply) => (
           <Card key={reply.id}>
-            <div className="flex items-center justify-between">
-              <div className="font-medium">{reply.sender_email}</div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <BrandLogo source="gmail" size={18} />
+                <div className="font-medium">{reply.sender_email}</div>
+              </div>
               <Pill>{reply.classification}</Pill>
             </div>
-            <div className="text-sm text-[var(--muted)]">{reply.subject}</div>
+            <div className="text-sm text-muted-foreground">{reply.subject}</div>
             <p className="mt-2 text-sm">{reply.body}</p>
           </Card>
         ))}

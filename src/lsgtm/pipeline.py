@@ -87,12 +87,22 @@ def run_scheduler_tick(
     db_target: DatabaseTarget, *, job: str = "hourly", owner_id: str = "local"
 ) -> dict[str, object]:
     if job == "hourly":
+        from lsgtm.hunt import run_hunt_chunk
+
+        hunt = run_hunt_chunk(db_target, max_steps=3)
         discovery = run_hourly_discovery(db_target, owner_id=owner_id)
         enrichment = run_enrichment_batch(db_target, owner_id=owner_id)
         outreach = run_outreach_cycle(db_target, owner_id=owner_id)
-        return {"job": job, "discovery": discovery, "enrichment": enrichment, "outreach": outreach}
+        return {"job": job, "hunt": hunt, "discovery": discovery, "enrichment": enrichment, "outreach": outreach}
     if job == "daily":
-        return {"job": job, "health": run_daily_health(db_target)}
+        from lsgtm.hunt import hunt_status, run_hunt_chunk, start_hunt
+
+        status = hunt_status(db_target)
+        run = status.get("run") or {}
+        if not run or str(run.get("status")) == "complete":
+            start_hunt(db_target, {"live": True})
+        hunt = run_hunt_chunk(db_target, max_steps=8, live=True)
+        return {"job": job, "hunt": hunt, "health": run_daily_health(db_target)}
     if job == "send":
         return {"job": job, "outreach": run_outreach_cycle(db_target, owner_id=owner_id)}
     if job == "replies":

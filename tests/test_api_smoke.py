@@ -57,8 +57,9 @@ class ApiSmokeTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(payload["ok"])
         self.assertIn("ai", payload)
-        if not payload["ai"]["available"]:
-            self.assertEqual(payload["ai"]["label"], "AI: off, using rules & templates")
+        self.assertIn("available", payload["ai"])
+        self.assertIsInstance(payload["ai"]["available"], bool)
+        self.assertNotIn("label", payload["ai"])
 
     def test_get_routes_happy_path(self) -> None:
         for path in (
@@ -80,6 +81,18 @@ class ApiSmokeTests(unittest.TestCase):
             "/api/leads",
             "/api/drafts",
             "/api/discovery/eligibility?domain=example.com",
+            "/api/services",
+            "/api/intent-signals",
+            "/api/qualified",
+            "/api/pricing",
+            "/api/linkedin/tasks",
+            "/api/calls",
+            "/api/demand",
+            "/api/communities",
+            "/api/niches",
+            "/api/demand-radar",
+            "/api/presets",
+            "/api/motions",
         ):
             status, _payload = self.json(path)
             self.assertEqual(status, 200, path)

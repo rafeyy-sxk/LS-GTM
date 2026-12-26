@@ -1,0 +1,20 @@
+{
+  "jobs": [
+    {
+      "id": 101,
+      "title": "Voice AI Engineer, remote",
+      "updated_at": "2026-12-20T00:00:00Z",
+      "absolute_url": "https://boards.greenhouse.io/acme/jobs/101",
+      "location": {"name": "Remote"},
+      "content": "<p>We are hiring a contractor to build a Twilio voice AI receptionist. Budget $8000. Remote.</p>"
+    },
+    {
+      "id": 102,
+      "title": "Office manager",
+      "updated_at": "2026-12-20T00:00:00Z",
+      "absolute_url": "https://boards.greenhouse.io/acme/jobs/102",
+      "location": {"name": "Austin, TX on-site only"},
+      "content": "<p>On-site only office manager.</p>"
+    }
+  ]
+}

@@ -3,8 +3,9 @@
 import { ColumnDef } from "@tanstack/react-table";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { BrandLogo, SourceChip } from "@/components/brand-assets";
 import { DataTable } from "@/components/data-table";
-import { Pill, cnButton } from "@/components/ui";
+import { PageHeader, Pill, cnButton } from "@/components/ui";
 import { api, type Signal } from "@/lib/api";
 
 export default function SignalsPage() {
@@ -28,7 +29,7 @@ export default function SignalsPage() {
             <a className="font-medium hover:underline" href={row.original.source_url} target="_blank" rel="noreferrer">
               {row.original.title}
             </a>
-            <div className="text-xs uppercase text-[var(--muted)]">{row.original.source}</div>
+            <div className="mt-1"><SourceChip source={row.original.source} /></div>
           </div>
         ),
       },
@@ -73,7 +74,7 @@ export default function SignalsPage() {
               Convert to lead
             </button>
           ) : (
-            <span className="text-[var(--muted)]">—</span>
+            <span className="text-muted-foreground">—</span>
           ),
       },
     ],
@@ -83,10 +84,13 @@ export default function SignalsPage() {
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">Signals</h1>
-        <div className="flex gap-2 text-sm">
+        <PageHeader title="Signals" description="Public buying signals with the source that published them." icon="radar" />
+        <div className="flex flex-wrap gap-2 text-sm">
           {["hackernews", "reddit", "upwork", "csv"].map((source) => (
-            <a key={source} className="rounded-full border border-[var(--border)] px-3 py-1 capitalize" href={`/sources/${source}`}>{source}</a>
+            <a key={source} className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1 capitalize" href={`/sources/${source}`}>
+              <BrandLogo source={source} size={14} />
+              {source}
+            </a>
           ))}
         </div>
       </div>

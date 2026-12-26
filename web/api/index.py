@@ -22,4 +22,4 @@ class handler(DashboardHandler):
         self.server.server_port = 443
         if not getattr(self.server, "db_path", None):
             self.server.db_path = resolve_database_target()
-            initialize_database(self.server.db_path)
+        initialize_database(self.server.db_path)

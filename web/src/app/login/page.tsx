@@ -1,16 +1,30 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { createClient } from "@supabase/supabase-js";
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff, Moon, Sun } from "lucide-react";
+import { useTheme } from "next-themes";
 import { toast } from "sonner";
-import { LazyScene } from "@/components/lazy-scene";
-import { cnButton } from "@/components/ui";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { safeNextPath, writeSessionCookie } from "@/lib/session";
 
-export default function LoginPage() {
+function LoginForm() {
+  const { theme, setTheme } = useTheme();
+  const searchParams = useSearchParams();
+  const nextPath = safeNextPath(searchParams.get("next"));
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [remember, setRemember] = useState(true);
+  const [email, setEmail] = useState("");
+
+  useEffect(() => {
+    const saved = localStorage.getItem("lsgtm.rememberEmail");
+    if (saved) setEmail(saved);
+  }, []);
 
   function client() {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -22,21 +36,25 @@ export default function LoginPage() {
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const email = String(form.get("email") || "");
+    const nextEmail = String(form.get("email") || "");
     const password = String(form.get("password") || "");
     const supabase = client();
     setLoading(true);
     setMessage("");
     try {
+      if (remember) localStorage.setItem("lsgtm.rememberEmail", nextEmail);
+      else localStorage.removeItem("lsgtm.rememberEmail");
       if (!supabase) {
-        sessionStorage.setItem("lsgtm.localEmail", email);
-        window.location.href = "/overview";
+        sessionStorage.setItem("lsgtm.localEmail", nextEmail);
+        writeSessionCookie("local");
+        window.location.href = nextPath;
         return;
       }
-      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      const { data, error } = await supabase.auth.signInWithPassword({ email: nextEmail, password });
       if (error || !data.session) throw new Error(error?.message || "Sign-in failed");
       sessionStorage.setItem("lsgtm.idToken", data.session.access_token);
-      window.location.href = "/overview";
+      writeSessionCookie(data.session.access_token, data.session.expires_in);
+      window.location.href = nextPath;
     } catch (error) {
       const text = error instanceof Error ? error.message : "Sign-in failed";
       setMessage(text);
@@ -46,57 +64,62 @@ export default function LoginPage() {
     }
   }
 
-  async function resetPassword() {
-    const email = (document.querySelector('input[name="email"]') as HTMLInputElement | null)?.value;
-    const supabase = client();
-    if (!email || !supabase) {
-      toast.error("Enter your email first.");
-      return;
-    }
-    const { error } = await supabase.auth.resetPasswordForEmail(email);
-    if (error) toast.error(error.message);
-    else toast.success("Password reset email sent.");
-  }
-
   return (
-    <div className="grid min-h-screen lg:grid-cols-2">
-      <section className="relative hidden overflow-hidden bg-[#071018] p-10 text-white lg:flex lg:flex-col lg:justify-between">
-        <div className="text-lg font-semibold">LS-GTM</div>
-        <div className="relative z-10">
-          <h1 className="max-w-md text-4xl font-semibold tracking-tight">A quieter way to find real buyers.</h1>
-          <p className="mt-4 max-w-md text-slate-300">Signals, enrichment, and approval-gated outreach for Voice AI and SMS AI.</p>
-          <div className="mt-8">
-            <LazyScene points={24} />
-          </div>
+    <div className="relative min-h-screen overflow-x-hidden text-[#0B1026]">
+      <picture>
+        <source srcSet="/brand/login-bg.webp" type="image/webp" />
+        <img src="/brand/login-bg.jpg" alt="" className="absolute inset-0 h-full w-full object-cover" />
+      </picture>
+      <div className="absolute inset-0 hidden bg-[#0B1026]/70 dark:block" />
+      <header className="relative z-10 flex items-center justify-between px-5 py-5 md:px-10">
+        <div className="flex items-center gap-3">
+          <img src="/brand/lsgtm-icon-192.png" alt="" width={40} height={40} className="h-10 w-10 rounded-[12px] object-cover" />
+          <div className="brand-name text-lg text-[#0B1026] dark:text-white">LS GTM</div>
         </div>
-        <div className="text-sm text-slate-400">Owner account only. Public sign-up is disabled.</div>
-      </section>
-      <section className="flex items-center justify-center bg-[var(--background)] p-6">
-        <form onSubmit={onSubmit} className="w-full max-w-md rounded-3xl border border-white/20 bg-white/70 p-8 shadow-2xl backdrop-blur-xl dark:bg-slate-950/60">
-          <h2 className="text-2xl font-semibold">Sign in to your workspace</h2>
-          <p className="mt-2 text-sm text-[var(--muted)]">Use the owner email and password. There is no public sign-up.</p>
-          <label className="mt-6 block text-sm">
-            Work email
-            <input name="email" type="email" required autoComplete="username" className="mt-1 w-full rounded-xl border border-[var(--border)] bg-transparent px-3 py-2" />
-          </label>
-          <label className="mt-4 block text-sm">
-            Password
-            <div className="relative mt-1">
-              <input name="password" type={showPassword ? "text" : "password"} required autoComplete="current-password" className="w-full rounded-xl border border-[var(--border)] bg-transparent px-3 py-2 pr-10" />
-              <button type="button" className="absolute right-2 top-2 p-1" aria-label={showPassword ? "Hide password" : "Show password"} onClick={() => setShowPassword((value) => !value)}>
+        <Button variant="outline" size="icon" aria-label="Toggle dark mode" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
+          {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
+        </Button>
+      </header>
+      <main className="relative z-10 mx-auto grid min-h-[calc(100vh-88px)] w-full max-w-6xl items-center gap-10 px-5 pb-10 lg:grid-cols-[1.15fr_0.85fr] lg:px-10">
+        <section className="min-w-0">
+          <p className="text-xs font-medium uppercase tracking-[0.16em] text-zinc-500 dark:text-zinc-300">Buyer intelligence</p>
+          <h1 className="login-title mt-4 max-w-xl text-[#0B1026] dark:text-white">Find clients who already need you.</h1>
+        </section>
+        <form
+          onSubmit={onSubmit}
+          className="w-full rounded-xl border border-zinc-200 bg-white p-6 shadow-sm md:p-8"
+        >
+          <h2 className="text-2xl font-semibold tracking-normal">Sign in</h2>
+          <p className="mt-2 text-sm text-zinc-500">Owner account only. Public sign-up is disabled.</p>
+          <div className="mt-6 grid gap-2">
+            <Label htmlFor="email">Work email</Label>
+            <Input id="email" name="email" type="email" required autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} />
+          </div>
+          <div className="mt-4 grid gap-2">
+            <Label htmlFor="password">Password</Label>
+            <div className="relative">
+              <Input id="password" name="password" type={showPassword ? "text" : "password"} required autoComplete="current-password" />
+              <button type="button" className="absolute right-2 top-1.5" aria-label={showPassword ? "Hide password" : "Show password"} onClick={() => setShowPassword((value) => !value)}>
                 {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
               </button>
             </div>
+          </div>
+          <label className="mt-4 flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />
+            Remember me
           </label>
-          <button className={`${cnButton("primary")} mt-6 w-full`} type="submit" disabled={loading}>
-            {loading ? "Signing in…" : "Sign in"}
-          </button>
-          <button className="mt-3 text-sm text-teal-700 underline dark:text-teal-300" type="button" onClick={resetPassword}>
-            Forgot password
-          </button>
-          {message && <p className="mt-3 text-sm text-red-600" role="alert">{message}</p>}
+          <button className="mt-6 h-11 w-full rounded-xl bg-[#7C5CFF] text-base font-semibold text-white" type="submit" disabled={loading}>{loading ? "Signing in…" : "Sign in"}</button>
+          {message && <p className="mt-3 text-sm text-rose-600" role="alert">{message}</p>}
         </form>
-      </section>
+      </main>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense>
+      <LoginForm />
+    </Suspense>
   );
 }

@@ -1,114 +1,171 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
-import {
-  Activity,
-  Inbox,
-  LayoutDashboard,
-  Moon,
-  Radio,
-  Send,
-  Settings,
-  Sun,
-  Users,
-} from "lucide-react";
+import { ChevronDown, Moon, MoreHorizontal, Search, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, type Summary } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import { toast } from "sonner";
+import { api } from "@/lib/api";
+import { runHuntNow } from "@/lib/run-hunt";
+import { signOutSession } from "@/lib/session";
 import { CommandPalette } from "@/components/command-palette";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
-const NAV = [
-  { href: "/overview", label: "Overview", icon: LayoutDashboard },
-  { href: "/signals", label: "Signals", icon: Radio },
-  { href: "/leads", label: "Leads", icon: Users },
-  { href: "/pipeline", label: "Pipeline", icon: Users },
-  { href: "/outreach", label: "Outreach queue", icon: Send },
-  { href: "/calls", label: "Call list", icon: Send },
-  { href: "/linkedin", label: "LinkedIn tasks", icon: Users },
-  { href: "/replies", label: "Replies", icon: Inbox },
-  { href: "/channels", label: "Channels", icon: Activity },
-  { href: "/settings", label: "Settings", icon: Settings },
+const TABS = [
+  { href: "/overview", label: "Overview", match: ["/overview"] },
+  { href: "/qualified", label: "Leads", match: ["/qualified", "/dossiers", "/pipeline", "/leads", "/dossier"] },
+  { href: "/signals", label: "Hunt", match: ["/signals", "/filters", "/sources"] },
+  { href: "/demand", label: "Demand Radar", match: ["/demand"] },
+  { href: "/communities", label: "Communities", match: ["/communities"] },
+  { href: "/outreach", label: "Outreach", match: ["/outreach", "/motions", "/linkedin", "/calls", "/replies", "/channels"] },
+  { href: "/settings", label: "Settings", match: ["/settings"] },
 ];
+
+const MORE = [
+  { href: "/signals", label: "Signals" },
+  { href: "/filters", label: "Filters" },
+  { href: "/dossiers", label: "Dossiers" },
+  { href: "/pipeline", label: "Pipeline" },
+  { href: "/leads", label: "Lead table" },
+  { href: "/motions", label: "Motions" },
+  { href: "/linkedin", label: "LinkedIn" },
+  { href: "/calls", label: "Calls" },
+  { href: "/replies", label: "Replies" },
+  { href: "/channels", label: "Channels" },
+];
+
+const DOCK = TABS.filter((tab) => ["/overview", "/qualified", "/signals", "/demand", "/outreach"].includes(tab.href));
+
+function isActive(pathname: string, match: string[]) {
+  return match.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+}
 
 export function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { theme, setTheme } = useTheme();
-  const [summary, setSummary] = useState<Summary | null>(null);
+  const [running, setRunning] = useState(false);
 
   useEffect(() => {
-    api<Summary>("/api/summary").then(setSummary).catch(() => setSummary(null));
+    api("/api/onboarding").catch(() => null);
   }, [pathname]);
 
-  const badge =
-    summary?.status_badge ||
-    (summary?.controls?.outreach_mode === "PAUSED"
-      ? "Paused"
-      : summary?.controls?.outreach_mode === "AUTO_SEND"
-        ? `Auto-send · ${summary.controls.sends_per_inbox_min}–${summary.controls.sends_per_inbox_max}/inbox/day`
-        : "Draft only · human approval required");
+  async function huntNow() {
+    setRunning(true);
+    try {
+      await runHuntNow();
+      toast.success("Hunt finished");
+      router.push("/qualified");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Hunt failed");
+    } finally {
+      setRunning(false);
+    }
+  }
 
   return (
-    <div className="min-h-screen lg:grid lg:grid-cols-[240px_1fr]">
-      <aside className="bg-[var(--sidebar)] text-[var(--sidebar-text)] lg:min-h-screen">
-        <div className="flex items-center gap-3 px-5 py-5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-500 text-sm font-bold text-slate-950">LG</div>
-          <div>
-            <div className="text-sm font-semibold text-white">LS-GTM</div>
-            <div className="text-xs text-slate-400">Client acquisition</div>
+    <div className="min-h-screen bg-background text-foreground">
+      <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 rounded-md bg-background px-3 py-2">Skip to content</a>
+      <header className="sticky top-0 z-40 border-b border-zinc-200 bg-white/95 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/95">
+        <div className="mx-auto flex h-16 max-w-6xl items-center gap-4 px-4 md:px-6">
+          <Link href="/overview" className="flex shrink-0 items-center gap-2">
+            <img src="/brand/lsgtm-icon-192.png" alt="" width={32} height={32} className="h-8 w-8 rounded-[10px] object-cover" />
+            <span className="brand-name text-sm">LS GTM</span>
+          </Link>
+          <nav className="hidden min-w-0 flex-1 items-center gap-4 lg:flex">
+            {TABS.map((tab) => {
+              const active = isActive(pathname, tab.match);
+              return (
+                <Link
+                  key={tab.href}
+                  href={tab.href}
+                  className={`relative py-1 text-sm ${active ? "text-foreground" : "text-zinc-500 hover:text-foreground"}`}
+                >
+                  {tab.label}
+                  {active && <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-[#7C5CFF]" />}
+                </Link>
+              );
+            })}
+            <DropdownMenu>
+              <DropdownMenuTrigger className="flex items-center gap-1 py-2 text-sm text-zinc-500 hover:text-foreground">
+                More <ChevronDown size={14} />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="min-w-40">
+                {MORE.map((item) => (
+                  <DropdownMenuItem key={item.href} onClick={() => router.push(item.href)}>{item.label}</DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </nav>
+          <div className="ml-auto flex items-center gap-2">
+            <button
+              type="button"
+              className="hidden items-center gap-2 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs text-zinc-500 md:flex dark:border-zinc-800"
+              onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true }))}
+            >
+              <Search size={14} /> Search <kbd className="text-[10px]">⌘K</kbd>
+            </button>
+            <Button className="h-9 rounded-lg bg-[#7C5CFF] px-3 text-xs text-white hover:bg-[#6b4ef0]" onClick={huntNow} disabled={running}>
+              {running ? "Hunting…" : "Run hunt now"}
+            </Button>
+            <Button variant="outline" size="icon" aria-label="Toggle dark mode" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
+              {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger aria-label="Account menu" className="rounded-full">
+                <Avatar>
+                  <AvatarFallback className="bg-zinc-100 text-xs font-semibold text-[#0B1026] dark:bg-zinc-800 dark:text-white">AR</AvatarFallback>
+                </Avatar>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => router.push("/settings")}>Settings</DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={async () => {
+                    await signOutSession();
+                    window.location.href = "/login";
+                  }}
+                >
+                  Sign out
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
-        <nav className="grid gap-1 px-3 pb-4" aria-label="Primary">
-          {NAV.map((item) => {
-            const Icon = item.icon;
-            const active = pathname === item.href;
+      </header>
+      <main id="main-content" className="mx-auto w-full max-w-6xl px-4 py-10 pb-[calc(6.5rem+env(safe-area-inset-bottom))] md:px-6 lg:pb-12">
+        {children}
+      </main>
+      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-zinc-200 bg-white pb-[env(safe-area-inset-bottom)] lg:hidden dark:border-zinc-800 dark:bg-zinc-950">
+        <div className="mx-auto flex max-w-6xl items-center justify-around px-2 py-2">
+          {DOCK.map((tab) => {
+            const active = isActive(pathname, tab.match);
             return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={cn(
-                  "flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition",
-                  active ? "bg-white/10 text-white" : "hover:bg-white/5",
-                )}
-              >
-                <Icon size={16} />
-                {item.label}
+              <Link key={tab.href} href={tab.href} className={`px-2 py-2 text-xs ${active ? "font-semibold text-[#7C5CFF]" : "text-zinc-500"}`}>
+                {tab.label}
               </Link>
             );
           })}
-        </nav>
-      </aside>
-      <div>
-        <header className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-[var(--border)] bg-[var(--background)]/90 px-5 py-3 backdrop-blur">
-          <input
-            aria-label="Search"
-            placeholder="Search leads, companies, signals"
-            className="w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm"
-          />
-          <div className="flex items-center gap-3">
-            <span className="hidden rounded-full bg-[var(--accent-soft)] px-3 py-1 text-xs font-medium text-teal-900 dark:text-teal-100 sm:inline">
-              {badge}
-            </span>
-            <span className="hidden rounded-full border border-[var(--border)] px-3 py-1 text-xs text-[var(--muted)] md:inline" title={summary?.ai?.note || "AI status"}>
-              {summary?.ai?.label || "AI: off, using rules & templates"}
-            </span>
-            <button
-              type="button"
-              aria-label="Toggle dark mode"
-              className="rounded-lg border border-[var(--border)] p-2"
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-            >
-              {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
-            </button>
-            <Link href="/login" className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm">
-              Account
-            </Link>
-          </div>
-        </header>
-        <main className="p-5">{children}</main>
-        <CommandPalette />
-      </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger aria-label="More pages" className="px-2 py-2 text-zinc-500">
+              <MoreHorizontal size={18} />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" side="top">
+              {MORE.concat([{ href: "/communities", label: "Communities" }, { href: "/settings", label: "Settings" }]).map((item) => (
+                <DropdownMenuItem key={item.href} onClick={() => router.push(item.href)}>{item.label}</DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </nav>
+      <CommandPalette />
     </div>
   );
 }
