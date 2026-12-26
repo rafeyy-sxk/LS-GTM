@@ -119,7 +119,13 @@ def list_qualified_leads(db_target: DatabaseTarget) -> list[dict[str, object]]:
     with database(db_target) as connection:
         rows = connection.execute(
             """SELECT leads.*, win_scores.score, win_scores.breakdown_json, companies.name AS company_name,
-                      companies.domain AS company_domain
+                      companies.domain AS company_domain,
+                      (SELECT intent_signals.source FROM intent_signals
+                       WHERE intent_signals.lead_id = leads.id
+                       ORDER BY intent_signals.id DESC LIMIT 1) AS source,
+                      (SELECT intent_signals.source_url FROM intent_signals
+                       WHERE intent_signals.lead_id = leads.id
+                       ORDER BY intent_signals.id DESC LIMIT 1) AS source_url
                FROM win_scores
                JOIN leads ON leads.id = win_scores.lead_id
                JOIN companies ON companies.id = leads.company_id
