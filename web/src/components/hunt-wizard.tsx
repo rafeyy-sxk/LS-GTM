@@ -3,11 +3,11 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { api } from "@/lib/api";
+import { api, invalidateApiCache } from "@/lib/api";
 import { celebrate } from "@/lib/celebrate";
 import { Button } from "@/components/ui/button";
 import { BrandLogo } from "@/components/brand-assets";
-import { Card } from "@/components/ui";
+import { Card, Skeleton } from "@/components/ui";
 
 type Niche = { id: string; name: string };
 type Community = { community_id: string; name: string; enabled: boolean };
@@ -16,6 +16,15 @@ type HuntStatus = {
   run?: { status?: string } | null;
   steps: { source_id: string; label: string; status: string; signals_found: number; qualified: number; error: string }[];
 };
+type Onboarding = { niches: Niche[]; communities: Community[]; settings: { onboarded: boolean } };
+
+const PREVIEW_COUNT = 8;
+
+function chipClass(selected: boolean) {
+  return selected
+    ? "border-[#7C5CFF] bg-[#7C5CFF]/10 text-[#5B3FE0] dark:border-[#C4B5FD] dark:bg-[#7C5CFF]/25 dark:text-[#F5F3FF]"
+    : "border-zinc-200 text-zinc-700 dark:border-zinc-700 dark:text-zinc-300";
+}
 
 export function HuntWizard() {
   const router = useRouter();
@@ -27,17 +36,31 @@ export function HuntWizard() {
   const [geography, setGeography] = useState("any");
   const [status, setStatus] = useState<HuntStatus | null>(null);
   const [running, setRunning] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [showAllNiches, setShowAllNiches] = useState(false);
+  const [showAllSources, setShowAllSources] = useState(false);
 
   useEffect(() => {
-    api<{ niches: Niche[]; communities: Community[]; settings: { onboarded: boolean } }>("/api/onboarding")
-      .then((payload) => {
+    let cancelled = false;
+    Promise.all([
+      api<Onboarding>("/api/onboarding"),
+      api<HuntStatus>("/api/hunt"),
+    ])
+      .then(([payload, hunt]) => {
+        if (cancelled) return;
         setNiches(payload.niches);
         setCommunities(payload.communities);
         setSelectedNiches(payload.niches.slice(0, 6).map((item) => item.id));
         setSelectedSources(payload.communities.filter((item) => item.enabled).map((item) => `community:${item.community_id}`));
+        setStatus(hunt);
       })
-      .catch((error: Error) => toast.error(error.message));
-    api<HuntStatus>("/api/hunt").then(setStatus).catch(() => setStatus(null));
+      .catch((error: Error) => toast.error(error.message))
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   async function runHunt() {
@@ -47,6 +70,7 @@ export function HuntWizard() {
         method: "POST",
         body: JSON.stringify({ niches: selectedNiches, sources: selectedSources, work_modes: workModes, geography, onboarded: true }),
       });
+      invalidateApiCache("/api/onboarding");
       let next = await api<HuntStatus>("/api/hunt/start", {
         method: "POST",
         body: JSON.stringify({ niches: selectedNiches, sources: selectedSources, work_modes: workModes, geography, live: true }),
@@ -66,6 +90,9 @@ export function HuntWizard() {
     }
   }
 
+  const visibleNiches = showAllNiches ? niches : niches.slice(0, PREVIEW_COUNT);
+  const visibleCommunities = showAllSources ? communities : communities.slice(0, PREVIEW_COUNT);
+
   return (
     <Card>
       <div>
@@ -76,29 +103,40 @@ export function HuntWizard() {
       <div className="mt-4 grid gap-4 md:grid-cols-2">
         <div>
           <div className="mb-2 text-sm font-medium">Niches</div>
-          <div className="flex max-h-40 flex-wrap gap-2 overflow-auto">
-            {niches.map((niche) => (
+          <div className="flex flex-wrap gap-2">
+            {loading && Array.from({ length: PREVIEW_COUNT }).map((_, index) => (
+              <Skeleton key={index} className="h-7 w-24 rounded-full" />
+            ))}
+            {!loading && visibleNiches.map((niche) => (
               <button
                 key={niche.id}
                 type="button"
-                className={`rounded-full border px-3 py-1 text-xs ${selectedNiches.includes(niche.id) ? "border-[#7C5CFF] text-[#7C5CFF]" : "border-zinc-200 text-zinc-600 dark:border-zinc-800"}`}
+                className={`rounded-full border px-3 py-1 text-xs ${chipClass(selectedNiches.includes(niche.id))}`}
                 onClick={() => setSelectedNiches((current) => current.includes(niche.id) ? current.filter((id) => id !== niche.id) : [...current, niche.id])}
               >
                 {niche.name}
               </button>
             ))}
           </div>
+          {!loading && niches.length > PREVIEW_COUNT && (
+            <button type="button" className="mt-2 text-xs text-[#7C5CFF]" onClick={() => setShowAllNiches((current) => !current)}>
+              {showAllNiches ? "Show less" : "Show more"}
+            </button>
+          )}
         </div>
         <div>
           <div className="mb-2 text-sm font-medium">Sources</div>
-          <div className="flex max-h-40 flex-wrap gap-2 overflow-auto">
-            {communities.map((community) => {
+          <div className="flex flex-wrap gap-2">
+            {loading && Array.from({ length: PREVIEW_COUNT }).map((_, index) => (
+              <Skeleton key={index} className="h-7 w-28 rounded-full" />
+            ))}
+            {!loading && visibleCommunities.map((community) => {
               const id = `community:${community.community_id}`;
               return (
                 <button
                   key={community.community_id}
                   type="button"
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${selectedSources.includes(id) ? "border-[#7C5CFF] text-[#7C5CFF]" : "border-zinc-200 text-zinc-600 dark:border-zinc-800"}`}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${chipClass(selectedSources.includes(id))}`}
                   onClick={() => setSelectedSources((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id])}
                 >
                   <BrandLogo source={community.community_id} size={14} />
@@ -107,6 +145,11 @@ export function HuntWizard() {
               );
             })}
           </div>
+          {!loading && communities.length > PREVIEW_COUNT && (
+            <button type="button" className="mt-2 text-xs text-[#7C5CFF]" onClick={() => setShowAllSources((current) => !current)}>
+              {showAllSources ? "Show less" : "Show more"}
+            </button>
+          )}
         </div>
       </div>
       <div className="mt-4 flex flex-wrap gap-3 text-sm">
@@ -123,7 +166,7 @@ export function HuntWizard() {
           <option value="eu">Europe</option>
         </select>
       </div>
-      <Button className="mt-5 h-11 bg-[#7C5CFF] px-5 text-white hover:bg-[#6b4ef0]" onClick={runHunt} disabled={running}>
+      <Button className="mt-5 h-11 bg-[#7C5CFF] px-5 text-white hover:bg-[#6b4ef0]" onClick={runHunt} disabled={running || loading}>
         {running ? "Running hunt…" : "Run hunt now"}
       </Button>
       {status?.steps?.length ? (

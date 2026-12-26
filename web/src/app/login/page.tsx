@@ -1,6 +1,7 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { createClient } from "@supabase/supabase-js";
 import { Eye, EyeOff, Moon, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
@@ -8,9 +9,12 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { safeNextPath, writeSessionCookie } from "@/lib/session";
 
-export default function LoginPage() {
+function LoginForm() {
   const { theme, setTheme } = useTheme();
+  const searchParams = useSearchParams();
+  const nextPath = safeNextPath(searchParams.get("next"));
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -42,13 +46,15 @@ export default function LoginPage() {
       else localStorage.removeItem("lsgtm.rememberEmail");
       if (!supabase) {
         sessionStorage.setItem("lsgtm.localEmail", nextEmail);
-        window.location.href = "/overview";
+        writeSessionCookie("local");
+        window.location.href = nextPath;
         return;
       }
       const { data, error } = await supabase.auth.signInWithPassword({ email: nextEmail, password });
       if (error || !data.session) throw new Error(error?.message || "Sign-in failed");
       sessionStorage.setItem("lsgtm.idToken", data.session.access_token);
-      window.location.href = "/overview";
+      writeSessionCookie(data.session.access_token, data.session.expires_in);
+      window.location.href = nextPath;
     } catch (error) {
       const text = error instanceof Error ? error.message : "Sign-in failed";
       setMessage(text);
@@ -107,5 +113,13 @@ export default function LoginPage() {
         </form>
       </main>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense>
+      <LoginForm />
+    </Suspense>
   );
 }

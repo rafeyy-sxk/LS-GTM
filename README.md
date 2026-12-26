@@ -92,7 +92,7 @@ LS-GTM works with zero AI providers configured. If Ollama is unreachable and no 
 - Replies use the built-in classifier
 - Sequences and the send queue still run
 
-`GET /api/health` and the dashboard show `AI: off, using rules & templates`. If an optional model is requested and fails, the request falls back to the template instead of crashing.
+`GET /api/health` reports `AI: off, using rules & templates`. If an optional model is requested and fails, the request falls back to the template instead of crashing.
 
 ## Compliance notes
 

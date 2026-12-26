@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { createClient } from "@supabase/supabase-js";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { clearSessionCookie, writeSessionCookie } from "@/lib/session";
 
 function SessionBridge() {
   useEffect(() => {
@@ -13,11 +14,19 @@ function SessionBridge() {
     if (!url || !key) return;
     const supabase = createClient(url, key);
     supabase.auth.getSession().then(({ data }) => {
-      if (data.session?.access_token) sessionStorage.setItem("lsgtm.idToken", data.session.access_token);
+      if (data.session?.access_token) {
+        sessionStorage.setItem("lsgtm.idToken", data.session.access_token);
+        writeSessionCookie(data.session.access_token, data.session.expires_in);
+      }
     });
     const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session?.access_token) sessionStorage.setItem("lsgtm.idToken", session.access_token);
-      else sessionStorage.removeItem("lsgtm.idToken");
+      if (session?.access_token) {
+        sessionStorage.setItem("lsgtm.idToken", session.access_token);
+        writeSessionCookie(session.access_token, session.expires_in);
+      } else {
+        sessionStorage.removeItem("lsgtm.idToken");
+        clearSessionCookie();
+      }
     });
     return () => data.subscription.unsubscribe();
   }, []);

@@ -6,7 +6,9 @@ import { useTheme } from "next-themes";
 import { ChevronDown, Moon, MoreHorizontal, Search, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { api, type Summary } from "@/lib/api";
+import { api } from "@/lib/api";
+import { runHuntNow } from "@/lib/run-hunt";
+import { signOutSession } from "@/lib/session";
 import { CommandPalette } from "@/components/command-palette";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -42,11 +44,6 @@ const MORE = [
 
 const DOCK = TABS.filter((tab) => ["/overview", "/qualified", "/signals", "/demand", "/outreach"].includes(tab.href));
 
-type HuntStatus = {
-  last_hunt_at?: string | null;
-  run?: { status?: string } | null;
-};
-
 function isActive(pathname: string, match: string[]) {
   return match.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 }
@@ -55,21 +52,16 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { theme, setTheme } = useTheme();
-  const [summary, setSummary] = useState<Summary | null>(null);
   const [running, setRunning] = useState(false);
 
   useEffect(() => {
-    api<Summary>("/api/summary").then(setSummary).catch(() => setSummary(null));
+    api("/api/onboarding").catch(() => null);
   }, [pathname]);
 
   async function huntNow() {
     setRunning(true);
     try {
-      await api("/api/hunt/start", { method: "POST", body: JSON.stringify({ live: true }) });
-      let status = await api<HuntStatus>("/api/hunt");
-      while (status.run?.status === "running") {
-        status = await api<HuntStatus>("/api/hunt/step", { method: "POST", body: "{}" });
-      }
+      await runHuntNow();
       toast.success("Hunt finished");
       router.push("/qualified");
     } catch (error) {
@@ -95,14 +87,15 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 <Link
                   key={tab.href}
                   href={tab.href}
-                  className={`border-b-2 py-5 text-sm ${active ? "border-[#7C5CFF] text-foreground" : "border-transparent text-zinc-500 hover:text-foreground"}`}
+                  className={`relative py-1 text-sm ${active ? "text-foreground" : "text-zinc-500 hover:text-foreground"}`}
                 >
                   {tab.label}
+                  {active && <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-[#7C5CFF]" />}
                 </Link>
               );
             })}
             <DropdownMenu>
-              <DropdownMenuTrigger className="flex items-center gap-1 py-5 text-sm text-zinc-500 hover:text-foreground">
+              <DropdownMenuTrigger className="flex items-center gap-1 py-2 text-sm text-zinc-500 hover:text-foreground">
                 More <ChevronDown size={14} />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="min-w-40">
@@ -134,19 +127,23 @@ export function Shell({ children }: { children: React.ReactNode }) {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onClick={() => router.push("/settings")}>Settings</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => router.push("/login")}>Account</DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={async () => {
+                    await signOutSession();
+                    window.location.href = "/login";
+                  }}
+                >
+                  Sign out
+                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
         </div>
-        <p className="mx-auto max-w-6xl px-4 pb-2 text-xs text-zinc-500 md:px-6">
-          {summary?.ai?.label || "AI: off, using rules & templates"}
-        </p>
       </header>
-      <main id="main-content" className="mx-auto w-full max-w-6xl px-4 py-10 pb-24 md:px-6 lg:pb-12">
+      <main id="main-content" className="mx-auto w-full max-w-6xl px-4 py-10 pb-[calc(6.5rem+env(safe-area-inset-bottom))] md:px-6 lg:pb-12">
         {children}
       </main>
-      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-zinc-200 bg-white lg:hidden dark:border-zinc-800 dark:bg-zinc-950">
+      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-zinc-200 bg-white pb-[env(safe-area-inset-bottom)] lg:hidden dark:border-zinc-800 dark:bg-zinc-950">
         <div className="mx-auto flex max-w-6xl items-center justify-around px-2 py-2">
           {DOCK.map((tab) => {
             const active = isActive(pathname, tab.match);
