@@ -64,7 +64,7 @@ class AIRouterTests(unittest.TestCase):
             AIRouterConfig(
                 local_provider=self.provider("ollama"),
                 cloud_providers=(),
-                daily_budget_usd=Decimal("0"),
+                daily_budget_usd=Decimal(0),
             ),
             self.store,
             transport=transport,
@@ -79,7 +79,7 @@ class AIRouterTests(unittest.TestCase):
         self.assertEqual(result.content, "Extracted facts")
         self.assertEqual(calls[0][0], "ollama")
         self.assertEqual(calls[0][1]["reasoning_effort"], "none")
-        self.assertEqual(result.daily_spend_usd, Decimal("0"))
+        self.assertEqual(result.daily_spend_usd, Decimal(0))
 
     def test_tier_two_fails_over_and_records_actual_usage(self):
         calls = []
@@ -102,7 +102,7 @@ class AIRouterTests(unittest.TestCase):
             AIRouterConfig(
                 local_provider=self.provider("ollama"),
                 cloud_providers=providers,
-                daily_budget_usd=Decimal("0"),
+                daily_budget_usd=Decimal(0),
             ),
             self.store,
             transport=transport,
@@ -139,7 +139,7 @@ class AIRouterTests(unittest.TestCase):
                         "gemini", input_rate="1.00", output_rate="2.00"
                     ),
                 ),
-                daily_budget_usd=Decimal("0"),
+                daily_budget_usd=Decimal(0),
             ),
             self.store,
             transport=transport,
@@ -166,7 +166,7 @@ class AIRouterTests(unittest.TestCase):
                     self.provider("groq", free_tier=True),
                     self.provider("openrouter", free_tier=True),
                 ),
-                daily_budget_usd=Decimal("0"),
+                daily_budget_usd=Decimal(0),
             ),
             self.store,
             transport=transport,

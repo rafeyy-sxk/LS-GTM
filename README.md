@@ -1,83 +1,76 @@
 # LS-GTM
 
-Local-first GTM and CRM lead pipeline for selling SMS AI, Voice AI, GTM/CRM automation, and business automation.
+Personal GTM and CRM system for finding clients for Voice AI, SMS AI, and GTM-automation services.
 
-The source repositories inform the system design, but are kept isolated as references.
-The LS-GTM application itself is a small local Python/SQLite workflow. It does not send
-outreach or write to production services.
+Local development uses Python, SQLite, and either the Next.js dashboard in `web/` or the vanilla loopback fallback. Hosted deploys currently target Vercel + Supabase. Amplify/Lambda remains available for later.
 
-## Start using the CRM
+## What works
 
-The database is created inside this workspace at `data/lsgtm.sqlite3`:
+- Buying-signal discovery from Hacker News, Reddit public JSON, CSV import, and Upwork jobs after OAuth
+- Buyer-vs-vendor scoring with a 75% audit threshold
+- Convert a qualified signal into a company, lead, and evidence record
+- Enrichment with domain discovery and MX email checks
+- Draft review, follow-up sequences, and a send queue that defaults to draft-only
+- Gmail SMTP/IMAP transport, mocked unless `LSGTM_ALLOW_REAL_SEND=1`
+- Reply classification, global suppression, 75-day cooldown, budget breaker, and domain health checks
+- Hourly/daily workers locally (`lsgtm worker`) and on EventBridge-scheduled Lambda
+
+## Start locally
 
 ```bash
+python3 -m pip install -e .
 PYTHONPATH=src python3 -m lsgtm init
-PYTHONPATH=src python3 -m lsgtm serve
+PYTHONPATH=src python3 -m lsgtm seed-demo
+PYTHONPATH=src python3 -m lsgtm serve --seed-demo
 ```
 
-Open `http://127.0.0.1:8765` for the local dashboard. It supports lead search and filters,
-company/contact records, evidence, activity history, qualification, pipeline stages,
-do-not-contact suppression, and draft review. Keep it on this device; the server rejects
-non-loopback binds and is not ready for public hosting. Leads are entered manually for now;
-discovery, enrichment, and external channel integrations are not connected.
-The local API lists future channels at `/api/channels` and reports each channel's setup state
-at `/api/channels/<channel>/status`. Email, LinkedIn, Instagram, X, Reddit, Discord, Hacker
-News, and community drafts can be created for review, but channel providers are unconfigured
-and no send endpoint exists.
+Open `http://127.0.0.1:8765`. The dashboard stays on loopback. Mutating requests need the local CSRF token.
 
-You can also manage records from the command line:
+Default outreach mode is `DRAFT_ONLY`. Approving a draft creates sequence steps and queues the first email. That email does not leave the queue until you approve the send. Tests and local development mock the mail transport.
+
+## CLI
 
 ```bash
-PYTHONPATH=src python3 -m lsgtm company add --name "Example Co" --domain example.com
-PYTHONPATH=src python3 -m lsgtm company list
+PYTHONPATH=src python3 -m lsgtm worker --job hourly
+PYTHONPATH=src python3 -m lsgtm worker --job send
+PYTHONPATH=src python3 -m lsgtm worker --job replies
+PYTHONPATH=src python3 -m lsgtm worker --job daily
 ```
-
-Add a lead, attach sourced evidence, qualify it, and create a draft for human review:
-
-```bash
-PYTHONPATH=src python3 -m lsgtm lead add \
-  --company-id 1 --contact-name "Alex Example" --role Founder \
-  --service "Voice AI" --email alex@example.com
-
-PYTHONPATH=src python3 -m lsgtm lead evidence --id 1 \
-  --claim "Hiring an operations manager" \
-  --source-url https://example.com/careers \
-  --observed-at 2026-12-22 --verified
-
-PYTHONPATH=src python3 -m lsgtm lead stage --id 1 --stage researching
-PYTHONPATH=src python3 -m lsgtm lead qualify --id 1 \
-  --result qualified --reason "Verified role and service fit"
-PYTHONPATH=src python3 -m lsgtm draft create --lead-id 1 --channel email
-PYTHONPATH=src python3 -m lsgtm draft list
-PYTHONPATH=src python3 -m lsgtm draft review --id 1 \
-  --decision approved --note "Reviewed by Abdul"
-```
-
-The workflow also supports `linkedin`, `x`, and `instagram` draft formats, local activity
-logging, lead suppression, and an optional Ollama draft assistant:
-
-```bash
-PYTHONPATH=src python3 -m lsgtm draft create --lead-id 1 \
-  --channel email --ollama-model YOUR_LOCAL_MODEL
-```
-
-Ollama must be running locally at `127.0.0.1:11434`. Model output remains an untrusted
-draft and always needs human review. Draft approval does not send anything; there is no
-send command.
 
 ## Test
 
 ```bash
 PYTHONPATH=src python3 -m unittest discover -s tests -v
+python3 -m ruff check src tests
 ```
 
-## Reference repository catalog
+## Hosted deploy
 
-Reference clones were kept locally under `sources/` and are excluded from this repository.
-The deduplicated public catalog is `data/source_registry.json`; it contains 1,856 repository
-references discovered from those directories and three live GitHub topic pages.
+See [DEPLOY.md](DEPLOY.md) for Vercel + Supabase setup, the full environment variable list, Hobby cron limits, and the later Amplify path.
 
-The referenced projects are not installed as runtime dependencies and their code is not
-executed by LS-GTM. Review license, security, and fit before selectively reusing anything.
-Unknown or missing licenses mean no code reuse by default. The catalog can be refreshed
-with `PYTHONPATH=src python3 scripts/catalog_sources.py`.
+## Free discovery, audit, and outreach
+
+With no AI and no paid APIs, LS-GTM can:
+
+- Score signals against the editable service profile
+- Pull HN, Reddit public JSON, RemoteOK, We Work Remotely RSS, CSV, and Upwork when a token exists
+- Audit a public homepage with timeouts and an SSRF guard
+- Generate email, LinkedIn, and call scripts from templates
+- Send through Gmail only when you explicitly enable real sending
+
+Optional keys: `PAGESPEED_API_KEY` for Google PageSpeed, Upwork OAuth, and Gmail app password for live mail. Twilio is not required.
+
+## AI is optional
+
+LS-GTM works with zero AI providers configured. If Ollama is unreachable and no cloud keys are set:
+
+- Signal scoring uses keyword and buyer/vendor rules
+- Drafts use the evidence template
+- Replies use the built-in classifier
+- Sequences and the send queue still run
+
+`GET /api/health` and the dashboard show `AI: off, using rules & templates`. If an optional model is requested and fails, the request falls back to the template instead of crashing.
+
+## Compliance notes
+
+Live email requires a physical mailing address (`OUTREACH_PHYSICAL_ADDRESS`) and an unsubscribe link. Unsubscribes and hard bounces go on the global suppression list. Do not enable real sending until those values and domain health checks are in place.

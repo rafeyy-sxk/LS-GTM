@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          python -m pip install -U pip
+          python -m pip install -e ".[postgres]" ruff dnspython PyJWT
+      - name: Ruff
+        run: ruff check src tests
+      - name: Tests
+        env:
+          LSGTM_DISABLE_LLM_AUDIT: "1"
+          LSGTM_ALLOW_REAL_SEND: "0"
+        run: PYTHONPATH=src python -m unittest discover -s tests -v
+
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: lsgtm
+          POSTGRES_PASSWORD: lsgtm
+          POSTGRES_DB: lsgtm
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lsgtm -d lsgtm"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[postgres]" PyJWT dnspython
+      - name: API smoke on Postgres
+        env:
+          LSGTM_SMOKE_DATABASE_URL: postgresql://lsgtm:lsgtm@127.0.0.1:5432/lsgtm
+          LSGTM_DISABLE_LLM_AUDIT: "1"
+        run: PYTHONPATH=src python -m unittest tests.test_api_smoke -v
+
+  no-ai:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: python -m pip install -e ".[postgres]" PyJWT dnspython
+      - name: Full suite with AI unset
+        env:
+          LSGTM_ALLOW_REAL_SEND: "0"
+          OLLAMA_MODEL: ""
+          GEMINI_API_KEY: ""
+          GROQ_API_KEY: ""
+          OPENROUTER_API_KEY: ""
+        run: PYTHONPATH=src python -m unittest discover -s tests -v
+      - run: npm --prefix web ci
+      - run: npx --prefix web playwright install --with-deps chromium
+      - name: Build Next.js for production e2e
+        run: npm --prefix web run build
+      - name: E2E with AI unset
+        env:
+          OLLAMA_MODEL: ""
+          GEMINI_API_KEY: ""
+          GROQ_API_KEY: ""
+          OPENROUTER_API_KEY: ""
+        run: npm --prefix web run e2e
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build

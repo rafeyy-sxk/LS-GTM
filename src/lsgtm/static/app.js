@@ -29,6 +29,9 @@ const elements = {
   pageLabel: document.querySelector("#page-label"),
   previous: document.querySelector("#previous-page"),
   next: document.querySelector("#next-page"),
+  statusBadge: document.querySelector("#status-badge-text"),
+  outboxList: document.querySelector("#outbox-list"),
+  replyList: document.querySelector("#reply-list"),
   outreachMode: document.querySelector("#control-outreach-mode"),
   discoveryStatus: document.querySelector("#control-discovery-status"),
   budget: document.querySelector("#control-budget"),
@@ -61,7 +64,10 @@ async function request(path, options = {}) {
   if (options.body !== undefined) {
     headers["Content-Type"] = "application/json";
   }
-  const response = await fetch(path, { ...options, headers });
+  const token = sessionStorage.getItem("lsgtm.idToken");
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const apiBase = (window.LSGTM_CONFIG && window.LSGTM_CONFIG.apiBase) || "";
+  const response = await fetch(`${apiBase}${path}`, { ...options, headers });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || `Request failed (${response.status}).`);
   return result;
@@ -76,6 +82,7 @@ async function refreshSummary() {
 
   const controls = summary.controls || {};
   const budget = summary.budget || {};
+  elements.statusBadge.textContent = summary.status_badge || "Draft only · human approval required";
   elements.outreachMode.textContent = controls.outreach_mode || "DRAFT_ONLY";
   elements.discoveryStatus.textContent = controls.discovery_enabled ? "Running hourly" : "Paused (safety brake)";
   elements.budget.textContent = `$${Number(budget.daily_spend_usd || 0).toFixed(2)} / $${Number(budget.budget_cap_usd || 5).toFixed(2)}`;
@@ -131,7 +138,7 @@ async function refreshSignals() {
   if (!signals.length) {
     const row = node("tr");
     const cell = node("td", "No buying signals yet. Add niche keywords or pull from Hacker News.", "empty-state");
-    cell.colSpan = 5;
+    cell.colSpan = 6;
     row.append(cell);
     elements.signalRows.append(row);
     return;
@@ -162,10 +169,41 @@ async function refreshSignals() {
     );
 
     const statusCell = node("td");
-    const pillClass = signal.audit_passed ? "pill-green" : "pill-gray";
-    statusCell.append(node("span", signal.audit_passed ? "Ready (75%+)" : "Auditing", `pill ${pillClass}`));
+    const pillClass = signal.status === "converted" ? "pill-green"
+      : signal.audit_passed ? "pill-green"
+      : signal.intent_label === "vendor" ? "pill-red" : "pill-gray";
+    const statusLabel = signal.status === "converted" ? "Converted"
+      : signal.intent_label === "vendor" ? "Vendor / launch"
+      : signal.audit_passed ? "Ready (75%+)" : "Auditing";
+    statusCell.append(node("span", statusLabel, `pill ${pillClass}`));
 
-    row.append(titleCell, scoreCell, budgetCell, gapCell, statusCell);
+    const convertCell = node("td");
+    if (signal.status !== "converted" && signal.audit_passed) {
+      const convert = node("button", "Convert to lead", "button button-primary");
+      convert.type = "button";
+      convert.addEventListener("click", async () => {
+        try {
+          const result = await request(`/api/signals/${signal.id}/convert`, {
+            method: "POST",
+            body: JSON.stringify({}),
+          });
+          await refreshAll(result.lead_id);
+          setStatus(`Converted signal into lead ${result.lead_id}.`);
+        } catch (error) {
+          setStatus(error.message, true);
+        }
+      });
+      convertCell.append(convert);
+    } else if (signal.converted_lead_id) {
+      const open = node("button", "Open lead", "button button-quiet");
+      open.type = "button";
+      open.addEventListener("click", () => openLead(signal.converted_lead_id));
+      convertCell.append(open);
+    } else {
+      convertCell.append(node("span", "—", "muted"));
+    }
+
+    row.append(titleCell, scoreCell, budgetCell, gapCell, statusCell, convertCell);
     elements.signalRows.append(row);
   }
 }
@@ -309,13 +347,69 @@ async function renderDrafts() {
           body: JSON.stringify({ decision, note: values.get("note") }),
         });
         await refreshAll(state.selectedLeadId);
-        setStatus(`Draft ${decision}. No message was sent.`);
+        setStatus(decision === "approved"
+          ? "Draft approved. The first email is queued and still needs send approval."
+          : "Draft rejected. Nothing was queued.");
       } catch (error) {
         setStatus(error.message, true);
       }
     });
     card.append(form);
     elements.draftList.append(card);
+  }
+}
+
+async function refreshOutbox() {
+  const items = await request("/api/outbox");
+  elements.outboxList.replaceChildren();
+  if (!items.length) {
+    elements.outboxList.append(node("p", "No emails in the send queue.", "empty-state"));
+    return;
+  }
+  for (const item of items) {
+    const card = node("article", "", "draft-card");
+    card.append(node("h3", `${item.to_email || "No recipient"} · ${labelFor(item.status)}`));
+    card.append(node("p", item.subject || "No subject", "queue-meta"));
+    card.append(node("p", item.body, "draft-preview"));
+    if (item.blocked_reason) {
+      card.append(node("p", `Hold: ${labelFor(item.blocked_reason)}`, "muted"));
+    }
+    if (item.status === "queued" || item.status === "blocked") {
+      const send = node("button", item.send_approved ? "Send approved message" : "Approve and send", "button button-primary");
+      send.type = "button";
+      send.addEventListener("click", async () => {
+        try {
+          const result = await request(`/api/outbox/${item.id}/send`, {
+            method: "POST",
+            body: JSON.stringify({}),
+          });
+          await refreshAll();
+          const sent = result.processed?.sent || 0;
+          setStatus(sent ? "Message sent through the mocked transport." : "Send approval recorded. Check the hold reason if it did not leave the queue.");
+        } catch (error) {
+          setStatus(error.message, true);
+        }
+      });
+      card.append(send);
+    }
+    elements.outboxList.append(card);
+  }
+}
+
+async function refreshReplies() {
+  const replies = await request("/api/replies");
+  elements.replyList.replaceChildren();
+  if (!replies.length) {
+    elements.replyList.append(node("p", "No replies ingested yet.", "empty-state"));
+    return;
+  }
+  for (const reply of replies) {
+    const card = node("article", "", "draft-card");
+    card.append(node("h3", `${reply.sender_email} · ${reply.classification}`));
+    card.append(node("p", reply.subject || "No subject", "queue-meta"));
+    card.append(node("p", reply.body || "", "draft-preview"));
+    card.append(node("p", reply.action_taken || "", "muted"));
+    elements.replyList.append(card);
   }
 }
 
@@ -326,6 +420,8 @@ async function refreshAll(leadId = null) {
     refreshSignals(),
     refreshLeads(),
     renderDrafts(),
+    refreshOutbox(),
+    refreshReplies(),
     refreshIntegrations(),
     refreshDomains(),
   ]);
@@ -357,6 +453,48 @@ document.querySelector("#keyword-form").addEventListener("submit", async (event)
     form.reset();
     await refreshKeywords();
     setStatus(`Added niche keyword "${keyword}".`);
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+});
+
+document.querySelector("#reddit-pull-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const query = new FormData(form).get("query");
+  try {
+    const result = await request("/api/signals/pull/reddit", {
+      method: "POST",
+      body: JSON.stringify({ query, limit: 10 }),
+    });
+    await refreshSignals();
+    setStatus(`Pulled ${result.stored} Reddit signals (${result.qualified} passed 75%+ audit).`);
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+});
+
+document.querySelector("#csv-import-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const csv = new FormData(form).get("csv");
+  try {
+    const result = await request("/api/signals/import/csv", {
+      method: "POST",
+      body: JSON.stringify({ csv }),
+    });
+    await refreshSignals();
+    setStatus(`Imported ${result.stored} CSV signals (${result.qualified} passed).`);
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+});
+
+document.querySelector("#poll-inbox").addEventListener("click", async () => {
+  try {
+    const result = await request("/api/inbox/poll", { method: "POST", body: JSON.stringify({}) });
+    await refreshAll();
+    setStatus(`Ingested ${result.ingested} replies.`);
   } catch (error) {
     setStatus(error.message, true);
   }

@@ -10,5 +10,12 @@ __pycache__/
 *.sqlite3-shm
 *.sqlite3-wal
 data/*.csv
+data/secrets/
 sources/
 .DS_Store
+node_modules/
+lambda_dist/
+.amplify/
+amplify_outputs.json
+amplifyconfiguration.json
+

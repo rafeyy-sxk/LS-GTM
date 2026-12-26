@@ -12,9 +12,11 @@ class DatabaseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary_directory:
             db_path = Path(temporary_directory) / "crm.sqlite3"
 
-            with patch("lsgtm.db.SCHEMA", "CREATE TABLE partial_table (id INTEGER); INVALID SQL;"):
-                with self.assertRaises(sqlite3.OperationalError):
-                    initialize_database(db_path)
+            with (
+                patch("lsgtm.db.SCHEMA", "CREATE TABLE partial_table (id INTEGER); INVALID SQL;"),
+                self.assertRaises(sqlite3.OperationalError),
+            ):
+                initialize_database(db_path)
 
             with database(db_path) as connection:
                 tables = connection.execute(
@@ -56,7 +58,7 @@ class DatabaseTests(unittest.TestCase):
         ):
             target = resolve_database_target()
 
-        self.assertEqual(target, "postgresql://user:pass@localhost/db")
+        self.assertEqual(target, "postgresql://user:pass@localhost/db?sslmode=disable")
 
     def test_local_database_path_is_used_when_database_url_is_not_set(self):
         with patch.dict(

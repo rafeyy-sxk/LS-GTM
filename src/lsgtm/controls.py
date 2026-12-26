@@ -8,7 +8,6 @@ from typing import Any
 
 from lsgtm.db import DatabaseTarget, database
 
-
 OUTREACH_MODES = ("DRAFT_ONLY", "AUTO_SEND", "PAUSED")
 ALERT_SEVERITIES = ("info", "warning", "critical")
 DEFAULT_DISCOVERY_DAILY_TARGET = 1000
@@ -23,7 +22,7 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _parse_decimal(value: object, name: str, *, min_value: Decimal = Decimal("0")) -> Decimal:
+def _parse_decimal(value: object, name: str, *, min_value: Decimal = Decimal(0)) -> Decimal:
     try:
         parsed = Decimal(str(value))
     except (InvalidOperation, ValueError) as error:
@@ -175,7 +174,7 @@ def update_controls(db_target: DatabaseTarget, updates: dict[str, object]) -> di
         max_bounce_rate = Decimal(str(current["max_bounce_rate"]))
         if "max_bounce_rate" in updates:
             max_bounce_rate = _parse_decimal(updates["max_bounce_rate"], "max_bounce_rate")
-            if max_bounce_rate > Decimal("1"):
+            if max_bounce_rate > Decimal(1):
                 raise ValueError("max_bounce_rate must be between 0 and 1.")
 
         pause_reason = str(current["pause_reason"])
@@ -255,9 +254,9 @@ def list_alerts(
         if unacknowledged_only:
             rows = connection.execute(
                 """SELECT * FROM system_alerts
-                   WHERE acknowledged = 0
+                   WHERE acknowledged = ?
                    ORDER BY id DESC LIMIT ?""",
-                (bounded_limit,),
+                (False, bounded_limit),
             ).fetchall()
         else:
             rows = connection.execute(

@@ -122,12 +122,12 @@ class CLITests(unittest.TestCase):
 
     def test_cli_should_not_expose_a_send_command(self):
         help_output = io.StringIO()
-        with contextlib.redirect_stdout(help_output):
-            with self.assertRaises(SystemExit) as exit_context:
-                main(["--help"])
+        with contextlib.redirect_stdout(help_output), self.assertRaises(SystemExit) as exit_context:
+            main(["--help"])
 
         self.assertEqual(exit_context.exception.code, 0)
-        self.assertNotIn("send", help_output.getvalue().lower())
+        self.assertIn("worker", help_output.getvalue().lower())
+        self.assertNotIn("send-now", help_output.getvalue().lower())
 
 
 if __name__ == "__main__":

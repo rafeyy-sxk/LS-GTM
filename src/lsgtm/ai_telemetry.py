@@ -73,7 +73,7 @@ class AiTelemetryStore:
         *,
         input_tokens: int = 0,
         output_tokens: int = 0,
-        daily_spend_usd: Decimal = Decimal("0"),
+        daily_spend_usd: Decimal = Decimal(0),
         error_code: str = "",
         fallback_reason: str = "",
         retry_at: str | None = None,

@@ -58,22 +58,29 @@ def validate_source_url(value: str) -> str:
     return source_url
 
 
-def add_company(db_path: str | Path, name: str, domain: str = "") -> int:
+def _owner(owner_id: str | None) -> str:
+    clean = (owner_id or "local").strip()
+    return clean or "local"
+
+
+def add_company(db_path: str | Path, name: str, domain: str = "", owner_id: str = "local") -> int:
     clean_name = name.strip()
     clean_domain = normalize_domain(domain)
     if not clean_name:
         raise ValueError("Company name is required.")
+    owner = _owner(owner_id)
 
     with database(db_path) as connection:
         if clean_domain:
             existing = connection.execute(
-                "SELECT id FROM companies WHERE domain = ?", (clean_domain,)
+                "SELECT id FROM companies WHERE domain = ? AND (owner_id = ? OR owner_id IS NULL)",
+                (clean_domain, owner),
             ).fetchone()
             if existing:
                 return int(existing["id"])
         cursor = connection.execute(
-            "INSERT INTO companies (name, domain, created_at) VALUES (?, ?, ?)",
-            (clean_name, clean_domain or None, now()),
+            "INSERT INTO companies (name, domain, owner_id, created_at) VALUES (?, ?, ?, ?)",
+            (clean_name, clean_domain or None, owner, now()),
         )
         return int(cursor.lastrowid)
 
@@ -85,12 +92,14 @@ def add_lead(
     role: str,
     service_interest: str,
     email: str = "",
+    owner_id: str = "local",
 ) -> int:
     if not contact_name.strip():
         raise ValueError("Contact name is required.")
     if not service_interest.strip():
         raise ValueError("Service interest is required.")
     timestamp = now()
+    owner = _owner(owner_id)
     with database(db_path) as connection:
         company = connection.execute(
             "SELECT id FROM companies WHERE id = ?", (company_id,)
@@ -99,14 +108,15 @@ def add_lead(
             raise ValueError(f"Company {company_id} was not found.")
         cursor = connection.execute(
             """INSERT INTO leads
-               (company_id, contact_name, role, service_interest, email, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+               (company_id, contact_name, role, service_interest, email, owner_id, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 company_id,
                 contact_name.strip(),
                 role.strip(),
                 service_interest.strip(),
                 email.strip(),
+                owner,
                 timestamp,
                 timestamp,
             ),
@@ -122,6 +132,7 @@ def add_lead_with_company(
     role: str,
     service_interest: str,
     email: str = "",
+    owner_id: str = "local",
 ) -> tuple[int, int]:
     clean_company_name = company_name.strip()
     clean_contact_name = contact_name.strip()
@@ -135,30 +146,33 @@ def add_lead_with_company(
         raise ValueError("Service interest is required.")
 
     timestamp = now()
+    owner = _owner(owner_id)
     with database(db_path) as connection:
         company = None
         if clean_domain:
             company = connection.execute(
-                "SELECT id FROM companies WHERE domain = ?", (clean_domain,)
+                "SELECT id FROM companies WHERE domain = ? AND (owner_id = ? OR owner_id IS NULL)",
+                (clean_domain, owner),
             ).fetchone()
         if company is None:
             cursor = connection.execute(
-                "INSERT INTO companies (name, domain, created_at) VALUES (?, ?, ?)",
-                (clean_company_name, clean_domain or None, timestamp),
+                "INSERT INTO companies (name, domain, owner_id, created_at) VALUES (?, ?, ?, ?)",
+                (clean_company_name, clean_domain or None, owner, timestamp),
             )
             company_id = int(cursor.lastrowid)
         else:
             company_id = int(company["id"])
         lead_cursor = connection.execute(
             """INSERT INTO leads
-               (company_id, contact_name, role, service_interest, email, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+               (company_id, contact_name, role, service_interest, email, owner_id, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 company_id,
                 clean_contact_name,
                 role.strip(),
                 clean_service_interest,
                 email.strip(),
+                owner,
                 timestamp,
                 timestamp,
             ),
@@ -173,6 +187,7 @@ def add_evidence(
     source_url: str,
     observed_at: str,
     verified: bool = False,
+    owner_id: str = "local",
 ) -> int:
     if not claim.strip() or not source_url.strip() or not observed_at.strip():
         raise ValueError("Evidence claim, source URL, and observed date are required.")
@@ -188,21 +203,29 @@ def add_evidence(
             raise ValueError(f"Lead {lead_id} was not found.")
         cursor = connection.execute(
             """INSERT INTO evidence
-               (lead_id, claim, source_url, observed_at, verified, created_at)
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            (lead_id, claim.strip(), clean_source_url, observed_at.strip(), verified, now()),
+               (lead_id, claim, source_url, observed_at, verified, owner_id, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (lead_id, claim.strip(), clean_source_url, observed_at.strip(), verified, _owner(owner_id), now()),
         )
         return int(cursor.lastrowid)
 
 
-def get_lead(db_path: str | Path, lead_id: int) -> dict[str, object]:
+def get_lead(db_path: str | Path, lead_id: int, owner_id: str = "") -> dict[str, object]:
     with database(db_path) as connection:
-        row = connection.execute(
-            """SELECT leads.*, companies.name AS company_name, companies.domain AS company_domain
-               FROM leads JOIN companies ON companies.id = leads.company_id
-               WHERE leads.id = ?""",
-            (lead_id,),
-        ).fetchone()
+        if owner_id.strip():
+            row = connection.execute(
+                """SELECT leads.*, companies.name AS company_name, companies.domain AS company_domain
+                   FROM leads JOIN companies ON companies.id = leads.company_id
+                   WHERE leads.id = ? AND (leads.owner_id = ? OR leads.owner_id IS NULL)""",
+                (lead_id, owner_id.strip()),
+            ).fetchone()
+        else:
+            row = connection.execute(
+                """SELECT leads.*, companies.name AS company_name, companies.domain AS company_domain
+                   FROM leads JOIN companies ON companies.id = leads.company_id
+                   WHERE leads.id = ?""",
+                (lead_id,),
+            ).fetchone()
         if row is None:
             raise ValueError(f"Lead {lead_id} was not found.")
         lead = dict(row)
@@ -222,6 +245,25 @@ def get_lead(db_path: str | Path, lead_id: int) -> dict[str, object]:
             dict(draft)
             for draft in connection.execute(
                 "SELECT * FROM drafts WHERE lead_id = ? ORDER BY id DESC", (lead_id,)
+            )
+        ]
+        lead["sequence_steps"] = [
+            dict(step)
+            for step in connection.execute(
+                "SELECT * FROM sequence_steps WHERE lead_id = ? ORDER BY step_number, id",
+                (lead_id,),
+            )
+        ]
+        enrichment = connection.execute(
+            """SELECT * FROM enrichment_results WHERE lead_id = ? ORDER BY id DESC LIMIT 1""",
+            (lead_id,),
+        ).fetchone()
+        lead["enrichment"] = dict(enrichment) if enrichment is not None else None
+        lead["replies"] = [
+            dict(reply)
+            for reply in connection.execute(
+                "SELECT * FROM reply_events WHERE lead_id = ? ORDER BY id DESC",
+                (lead_id,),
             )
         ]
         return lead
@@ -252,6 +294,7 @@ def search_leads(
     query: str = "",
     page: int = 1,
     page_size: int = 25,
+    owner_id: str = "",
 ) -> dict[str, object]:
     if page < 1:
         raise ValueError("Page must be at least 1.")
@@ -271,6 +314,9 @@ def search_leads(
         )
         search_pattern = f"%{query.strip()}%"
         parameters.extend([search_pattern] * 4)
+    if owner_id.strip():
+        conditions.append("(leads.owner_id = ? OR leads.owner_id IS NULL)")
+        parameters.append(owner_id.strip())
     where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
     with database(db_path) as connection:
         total = connection.execute(
@@ -301,24 +347,39 @@ def search_leads(
     }
 
 
-def dashboard_summary(db_path: str | Path) -> dict[str, object]:
+def dashboard_summary(db_path: str | Path, owner_id: str = "") -> dict[str, object]:
+    owner_filter = ""
+    params: tuple[object, ...] = ()
+    if owner_id.strip():
+        owner_filter = " WHERE owner_id = ? OR owner_id IS NULL"
+        params = (owner_id.strip(),)
     with database(db_path) as connection:
-        lead_count = connection.execute("SELECT COUNT(*) FROM leads").fetchone()[0]
-        company_count = connection.execute("SELECT COUNT(*) FROM companies").fetchone()[0]
+        lead_count = connection.execute(
+            f"SELECT COUNT(*) FROM leads{owner_filter}", params
+        ).fetchone()[0]
+        company_count = connection.execute(
+            f"SELECT COUNT(*) FROM companies{owner_filter}", params
+        ).fetchone()[0]
+        stage_sql = "SELECT stage, COUNT(*) AS count FROM leads"
+        if owner_id.strip():
+            stage_sql += " WHERE owner_id = ? OR owner_id IS NULL"
+        stage_sql += " GROUP BY stage"
         stage_counts = {
             row["stage"]: row["count"]
-            for row in connection.execute(
-                "SELECT stage, COUNT(*) AS count FROM leads GROUP BY stage"
-            )
+            for row in connection.execute(stage_sql, params)
         }
-        pending_drafts = connection.execute(
-            "SELECT COUNT(*) FROM drafts WHERE status = 'pending_review'"
-        ).fetchone()[0]
+        draft_sql = "SELECT COUNT(*) FROM drafts WHERE status = 'pending_review'"
+        draft_params: tuple[object, ...] = ()
+        if owner_id.strip():
+            draft_sql += " AND (owner_id = ? OR owner_id IS NULL)"
+            draft_params = (owner_id.strip(),)
+        pending_drafts = connection.execute(draft_sql, draft_params).fetchone()[0]
         suppressed_count = connection.execute(
             "SELECT COUNT(*) FROM suppression_list"
         ).fetchone()[0]
         active_alerts = connection.execute(
-            "SELECT COUNT(*) FROM system_alerts WHERE acknowledged = 0"
+            "SELECT COUNT(*) FROM system_alerts WHERE acknowledged = ?",
+            (False,),
         ).fetchone()[0]
     return {
         "lead_count": lead_count,
@@ -340,35 +401,68 @@ def set_do_not_contact(db_path: str | Path, lead_id: int, suppressed: bool) -> N
             raise ValueError(f"Lead {lead_id} was not found.")
 
 
-def add_activity(db_path: str | Path, lead_id: int, activity_type: str, note: str) -> int:
+def add_activity(
+    db_path: str | Path, lead_id: int, activity_type: str, note: str, owner_id: str = "local"
+) -> int:
     if not activity_type.strip() or not note.strip():
         raise ValueError("Activity type and note are required.")
     with database(db_path) as connection:
         if connection.execute("SELECT id FROM leads WHERE id = ?", (lead_id,)).fetchone() is None:
             raise ValueError(f"Lead {lead_id} was not found.")
         cursor = connection.execute(
-            "INSERT INTO activities (lead_id, activity_type, note, created_at) VALUES (?, ?, ?, ?)",
-            (lead_id, activity_type.strip(), note.strip(), now()),
+            "INSERT INTO activities (lead_id, activity_type, note, owner_id, created_at) VALUES (?, ?, ?, ?, ?)",
+            (lead_id, activity_type.strip(), note.strip(), _owner(owner_id), now()),
         )
         return int(cursor.lastrowid)
 
 
 def list_drafts(
-    db_path: str | Path, status: str = "", limit: int = 100
+    db_path: str | Path, status: str = "", limit: int = 100, owner_id: str = ""
 ) -> list[dict[str, object]]:
     bounded_limit = min(max(limit, 1), 200)
+    clauses: list[str] = []
+    params: list[object] = []
+    if status:
+        clauses.append("status = ?")
+        params.append(status)
+    if owner_id.strip():
+        clauses.append("(owner_id = ? OR owner_id IS NULL)")
+        params.append(owner_id.strip())
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     with database(db_path) as connection:
-        if status:
-            return [
-                dict(row)
-                for row in connection.execute(
-                    "SELECT * FROM drafts WHERE status = ? ORDER BY id DESC LIMIT ?",
-                    (status, bounded_limit),
-                ).fetchall()
-            ]
         return [
             dict(row)
             for row in connection.execute(
-                "SELECT * FROM drafts ORDER BY id DESC LIMIT ?", (bounded_limit,)
+                f"SELECT * FROM drafts {where} ORDER BY id DESC LIMIT ?",
+                [*params, bounded_limit],
             ).fetchall()
         ]
+
+
+def update_lead_contact(
+    db_path: str | Path, lead_id: int, *, email: str = "", contact_name: str = ""
+) -> None:
+    timestamp = now()
+    with database(db_path) as connection:
+        lead = connection.execute("SELECT id FROM leads WHERE id = ?", (lead_id,)).fetchone()
+        if lead is None:
+            raise ValueError(f"Lead {lead_id} was not found.")
+        if email.strip():
+            connection.execute(
+                "UPDATE leads SET email = ?, updated_at = ? WHERE id = ?",
+                (email.strip().lower(), timestamp, lead_id),
+            )
+        if contact_name.strip():
+            connection.execute(
+                "UPDATE leads SET contact_name = ?, updated_at = ? WHERE id = ?",
+                (contact_name.strip(), timestamp, lead_id),
+            )
+
+
+def update_company_domain(db_path: str | Path, company_id: int, domain: str) -> None:
+    clean = normalize_domain(domain)
+    with database(db_path) as connection:
+        connection.execute(
+            "UPDATE companies SET domain = ? WHERE id = ?",
+            (clean or None, company_id),
+        )

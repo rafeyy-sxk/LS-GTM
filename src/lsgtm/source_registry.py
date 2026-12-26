@@ -1,6 +1,5 @@
 import re
-from typing import Iterable
-
+from collections.abc import Iterable
 
 GITHUB_REPOSITORY_PATTERN = re.compile(
     r"https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)"

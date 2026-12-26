@@ -528,6 +528,9 @@ footer {
   width: 100%;
 }
 
+.csv-form { display: grid; gap: 10px; margin: 12px 0 18px; }
+.csv-form textarea { min-height: 72px; }
+.queue-meta { color: var(--muted); font-size: 12px; }
 .auth-card { padding: 28px; }
 .auth-brand { margin-bottom: 20px; }
 .auth-form { display: grid; gap: 14px; margin-top: 20px; }

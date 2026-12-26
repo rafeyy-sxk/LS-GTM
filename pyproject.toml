@@ -6,6 +6,7 @@ requires-python = ">=3.9"
 dependencies = [
     "Jinja2>=3.1,<4",
     "python-dotenv>=1.0,<2",
+    "dnspython>=2.6,<3",
 ]
 
 [project.optional-dependencies]
@@ -17,3 +18,10 @@ lsgtm = "lsgtm.cli:main"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py39"
+
+[tool.ruff.lint]
+ignore = ["E501", "TRY004", "BLE001"]

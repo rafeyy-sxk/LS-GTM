@@ -3,19 +3,20 @@ from __future__ import annotations
 import json
 import os
 import re
-from datetime import datetime, timezone
-from typing import Callable, Optional
+from datetime import datetime, timedelta, timezone
+from typing import Callable
 from urllib.error import URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from lsgtm.db import DatabaseTarget, database
-from lsgtm.repository import validate_source_url
+from lsgtm.repository import add_evidence, add_lead_with_company, validate_source_url
+from lsgtm.safeguards import check_discovery_eligibility
 
-
-SIGNAL_SOURCES = ("hackernews", "reddit", "x", "upwork", "linkedin", "web")
+SIGNAL_SOURCES = ("hackernews", "reddit", "x", "upwork", "linkedin", "web", "csv", "remoteok", "wwr")
 HN_ALGOLIA_URL = "https://hn.algolia.com/api/v1/search_by_date"
 DEFAULT_MIN_AUDIT_CONFIDENCE = 75
+DEFAULT_SIGNAL_MAX_AGE_DAYS = 45
 DEFAULT_NICHE_KEYWORDS = (
     "voice ai",
     "sms ai",
@@ -28,21 +29,43 @@ DEFAULT_NICHE_KEYWORDS = (
 
 _BUDGET_RE = re.compile(
     r"\b(budget|funded|series [abc]|seed round|revenue|arr|mrr|paying|willing to pay|"
-    r"hire|hiring|agency|consultant|freelancer|contractor|quote|pricing|\$\d+)\b",
+    r"hire|hiring|agency|consultant|freelancer|contractor|quote|pricing|\$\s?\d[\d,]*)\b",
     re.IGNORECASE,
 )
 _PAIN_RE = re.compile(
-    r"\b(can't find|cannot find|looking for|need help|struggling|broken|losing leads|"
-    r"missed calls|manual|bottleneck|pain|frustrated|recommendations|who do you use|"
-    r"anyone built|urgent|asap)\b",
+    r"\b(can't find|cannot find|looking for|need help|need a|need an|struggling|"
+    r"broken|losing leads|missed calls|manual|bottleneck|pain|frustrated|"
+    r"recommendations?|who do you use|anyone (?:built|using|recommend)|urgent|asap|"
+    r"in search of|seeking)\b",
+    re.IGNORECASE,
+)
+_BUYER_RE = re.compile(
+    r"\b(looking for|in search of|seeking|need (?:a|an|help)|who (?:do you use|can build)|"
+    r"recommendations?|anyone (?:built|using|recommend)|hiring|budget|willing to pay|"
+    r"rfp|request for proposal|we need|our team needs)\b",
+    re.IGNORECASE,
+)
+_VENDOR_RE = re.compile(
+    r"\b(launch hn|show hn|we (?:built|launched|shipped)|introducing|our (?:product|startup|saas)|"
+    r"sign up|try (?:our|it) free|now available|product hunt|check out (?:our|my)|"
+    r"i (?:built|made|launched)|open[- ]source(?:d)?|we're hiring engineers to build)\b",
+    re.IGNORECASE,
+)
+_COMPETITOR_RE = re.compile(
+    r"\b(voice ai receptionist|ai receptionist platform|sms ai platform).{0,40}"
+    r"\b(launch|launched|introducing|available)\b",
     re.IGNORECASE,
 )
 
 JSONTransport = Callable[[str, int], tuple[int, dict[str, object]]]
 
 
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return _now().isoformat()
 
 
 def get_min_audit_confidence() -> int:
@@ -54,6 +77,17 @@ def get_min_audit_confidence() -> int:
     except ValueError:
         return DEFAULT_MIN_AUDIT_CONFIDENCE
     return min(max(value, 50), 95)
+
+
+def get_signal_max_age_days() -> int:
+    raw = os.environ.get("SIGNAL_MAX_AGE_DAYS", "").strip()
+    if not raw:
+        return DEFAULT_SIGNAL_MAX_AGE_DAYS
+    try:
+        value = int(raw)
+    except ValueError:
+        return DEFAULT_SIGNAL_MAX_AGE_DAYS
+    return min(max(value, 1), 365)
 
 
 def add_niche_keyword(
@@ -72,8 +106,8 @@ def add_niche_keyword(
                VALUES (?, ?, ?, ?)
                ON CONFLICT(keyword) DO UPDATE SET
                    weight = excluded.weight,
-                   active = 1""",
-            (clean, bounded_weight, True, timestamp),
+                   active = ?""",
+            (clean, bounded_weight, True, timestamp, True),
         )
         row = connection.execute(
             "SELECT * FROM niche_keywords WHERE keyword = ?", (clean,)
@@ -87,7 +121,8 @@ def list_niche_keywords(db_target: DatabaseTarget, *, active_only: bool = False)
     with database(db_target) as connection:
         if active_only:
             rows = connection.execute(
-                "SELECT * FROM niche_keywords WHERE active = 1 ORDER BY weight DESC, keyword"
+                "SELECT * FROM niche_keywords WHERE active = ? ORDER BY weight DESC, keyword",
+                (True,),
             ).fetchall()
         else:
             rows = connection.execute(
@@ -108,6 +143,25 @@ def delete_niche_keyword(db_target: DatabaseTarget, keyword_id: int) -> None:
             raise ValueError(f"Keyword {keyword_id} was not found.")
 
 
+def classify_intent(title: str, body: str = "") -> str:
+    text = f"{title}\n{body}".strip()
+    buyer = bool(_BUYER_RE.search(text) or _PAIN_RE.search(text))
+    vendor = bool(_VENDOR_RE.search(text) or _COMPETITOR_RE.search(text))
+    lowered_title = title.strip().lower()
+    if lowered_title.startswith(("launch hn", "show hn")):
+        vendor = True
+    if vendor and not buyer:
+        return "vendor"
+    if buyer and not vendor:
+        return "buyer"
+    if buyer and vendor:
+        # Buyer language wins when the author is asking for help, even if they mention a product.
+        if _BUYER_RE.search(text):
+            return "buyer"
+        return "vendor"
+    return "unknown"
+
+
 def score_buying_signal(
     title: str,
     body: str = "",
@@ -118,16 +172,20 @@ def score_buying_signal(
     author: str = "",
     company_name: str = "",
     min_confidence: int | None = None,
+    published_at: str = "",
 ) -> dict[str, object]:
     text = f"{title}\n{body}".strip()
     active_keywords = [k.strip().lower() for k in (keywords or list(DEFAULT_NICHE_KEYWORDS)) if k.strip()]
     threshold = min_confidence if min_confidence is not None else get_min_audit_confidence()
+    intent = classify_intent(title, body)
 
     matched_keywords = [kw for kw in active_keywords if kw in text.lower()]
     budget_hits = sorted({m.group(0).lower() for m in _BUDGET_RE.finditer(text)})
     pain_hits = sorted({m.group(0).lower() for m in _PAIN_RE.finditer(text)})
 
     score = 0
+    if intent == "buyer":
+        score += 28
     if budget_hits:
         score += min(25, 15 + len(budget_hits) * 5)
     if pain_hits:
@@ -141,8 +199,23 @@ def score_buying_signal(
     if author.strip() or company_name.strip():
         score += 5
 
-    bounded_score = min(score, 100)
-    audit_passed = bounded_score >= threshold
+    reject_reason = ""
+    if intent == "vendor":
+        score = min(score, 40)
+        reject_reason = "vendor_or_launch_post"
+    if published_at:
+        try:
+            published = datetime.fromisoformat(published_at.replace("Z", "+00:00"))
+            if published.tzinfo is None:
+                published = published.replace(tzinfo=timezone.utc)
+            if published < _now() - timedelta(days=get_signal_max_age_days()):
+                score = min(score, 40)
+                reject_reason = reject_reason or "stale_signal"
+        except ValueError:
+            pass
+
+    bounded_score = min(max(score, 0), 100)
+    audit_passed = bounded_score >= threshold and intent != "vendor" and reject_reason != "stale_signal"
 
     budget_signal = ", ".join(budget_hits[:3]) if budget_hits else "unconfirmed"
     gap_summary = (
@@ -163,7 +236,68 @@ def score_buying_signal(
         "budget_signal": budget_signal,
         "gap_summary": gap_summary,
         "recommended_fix": recommended_fix,
+        "intent_label": intent,
+        "reject_reason": reject_reason,
     }
+
+
+def maybe_llm_audit(
+    db_target: DatabaseTarget,
+    title: str,
+    body: str,
+    scored: dict[str, object],
+) -> dict[str, object]:
+    """Optional LLM audit. Falls back to heuristic scoring when no provider is configured."""
+    if os.environ.get("LSGTM_DISABLE_LLM_AUDIT", "").lower() in {"1", "true", "yes"}:
+        return scored
+    try:
+        from lsgtm.ai_router import AIRouter, AIRouterConfig, TaskDeferred
+        from lsgtm.ai_telemetry import AiTelemetryStore
+        from lsgtm.safeguards import check_cost_circuit_breaker
+    except ImportError:
+        return scored
+    budget = check_cost_circuit_breaker(db_target)
+    if budget.get("tripped"):
+        return scored
+    try:
+        config = AIRouterConfig.from_env()
+    except Exception:
+        return scored
+    if not config.local_provider.model and not config.cloud_providers:
+        return scored
+    router = AIRouter(config, AiTelemetryStore(db_target))
+    prompt = (
+        "Classify this post as buyer or vendor. Reply with JSON only: "
+        '{"intent":"buyer"|"vendor"|"unknown","confidence":0-100,"reason":"..."}.\n'
+        f"Title: {title}\nBody: {body[:2000]}"
+    )
+    try:
+        result = router.run(
+            "service_fit",
+            [{"role": "user", "content": prompt}],
+            run_id=f"signal-audit-{abs(hash(title)) % 10_000_000}",
+            max_tokens=200,
+        )
+    except (TaskDeferred, ValueError, RuntimeError, OSError, TimeoutError):
+        return scored
+    try:
+        parsed = json.loads(result.content)
+    except json.JSONDecodeError:
+        return scored
+    if not isinstance(parsed, dict):
+        return scored
+    intent = str(parsed.get("intent") or scored["intent_label"])
+    updated = dict(scored)
+    if intent == "vendor":
+        updated["intent_label"] = "vendor"
+        updated["confidence_score"] = min(int(updated["confidence_score"]), 40)
+        updated["audit_passed"] = False
+        updated["reject_reason"] = "llm_vendor"
+    elif intent == "buyer" and int(updated["confidence_score"]) >= int(updated["threshold"]) - 10:
+        updated["intent_label"] = "buyer"
+        updated["confidence_score"] = min(100, int(updated["confidence_score"]) + 8)
+        updated["audit_passed"] = int(updated["confidence_score"]) >= int(updated["threshold"])
+    return updated
 
 
 def record_buying_signal(
@@ -179,6 +313,9 @@ def record_buying_signal(
     company_domain: str = "",
     contact_email: str = "",
     min_confidence: int | None = None,
+    published_at: str = "",
+    owner_id: str = "local",
+    use_llm_audit: bool = False,
 ) -> dict[str, object]:
     clean_source = source.strip().lower()
     if clean_source not in SIGNAL_SOURCES:
@@ -197,8 +334,16 @@ def record_buying_signal(
         author=author,
         company_name=company_name,
         min_confidence=min_confidence,
+        published_at=published_at,
     )
-    status = "qualified" if scored["audit_passed"] else "new"
+    if use_llm_audit:
+        scored = maybe_llm_audit(db_target, title, body, scored)
+    if scored["audit_passed"]:
+        status = "qualified"
+    elif scored.get("reject_reason"):
+        status = "rejected"
+    else:
+        status = "new"
     timestamp = _now_iso()
 
     with database(db_target) as connection:
@@ -207,15 +352,25 @@ def record_buying_signal(
                    source, external_id, title, body, source_url, author,
                    company_name, company_domain, contact_email,
                    matched_keywords_json, budget_signal, gap_summary, recommended_fix,
-                   confidence_score, audit_passed, status, created_at
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   confidence_score, audit_passed, intent_label, reject_reason,
+                   published_at, owner_id, status, created_at
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(source, external_id) DO UPDATE SET
+                   title = excluded.title,
+                   body = excluded.body,
                    confidence_score = excluded.confidence_score,
                    audit_passed = excluded.audit_passed,
                    matched_keywords_json = excluded.matched_keywords_json,
                    budget_signal = excluded.budget_signal,
                    gap_summary = excluded.gap_summary,
-                   recommended_fix = excluded.recommended_fix""",
+                   recommended_fix = excluded.recommended_fix,
+                   intent_label = excluded.intent_label,
+                   reject_reason = excluded.reject_reason,
+                   published_at = excluded.published_at,
+                   status = CASE
+                       WHEN buying_signals.status = 'converted' THEN buying_signals.status
+                       ELSE excluded.status
+                   END""",
             (
                 clean_source,
                 external_id.strip(),
@@ -232,6 +387,10 @@ def record_buying_signal(
                 scored["recommended_fix"],
                 int(scored["confidence_score"]),
                 bool(scored["audit_passed"]),
+                str(scored.get("intent_label") or "unknown"),
+                str(scored.get("reject_reason") or ""),
+                published_at or None,
+                owner_id.strip() or "local",
                 status,
                 timestamp,
             ),
@@ -255,6 +414,16 @@ def _deserialize_signal(row: object) -> dict[str, object]:
     return item
 
 
+def get_buying_signal(db_target: DatabaseTarget, signal_id: int) -> dict[str, object]:
+    with database(db_target) as connection:
+        row = connection.execute(
+            "SELECT * FROM buying_signals WHERE id = ?", (signal_id,)
+        ).fetchone()
+    if row is None:
+        raise ValueError(f"Signal {signal_id} was not found.")
+    return _deserialize_signal(row)
+
+
 def list_buying_signals(
     db_target: DatabaseTarget,
     *,
@@ -262,6 +431,7 @@ def list_buying_signals(
     min_score: int = 0,
     qualified_only: bool = False,
     limit: int = 100,
+    owner_id: str = "",
 ) -> list[dict[str, object]]:
     bounded_limit = min(max(limit, 1), 200)
     clauses: list[str] = ["confidence_score >= ?"]
@@ -270,7 +440,11 @@ def list_buying_signals(
         clauses.append("source = ?")
         params.append(source.strip().lower())
     if qualified_only:
-        clauses.append("audit_passed = 1")
+        clauses.append("audit_passed = ?")
+        params.append(True)
+    if owner_id.strip():
+        clauses.append("(owner_id = ? OR owner_id IS NULL OR owner_id = 'local')")
+        params.append(owner_id.strip())
     where = f"WHERE {' AND '.join(clauses)}"
     with database(db_target) as connection:
         rows = connection.execute(
@@ -283,8 +457,74 @@ def list_buying_signals(
     return [_deserialize_signal(row) for row in rows]
 
 
+def convert_signal_to_lead(
+    db_target: DatabaseTarget,
+    signal_id: int,
+    *,
+    owner_id: str = "local",
+    contact_name: str = "",
+    service_interest: str = "",
+) -> dict[str, object]:
+    signal = get_buying_signal(db_target, signal_id)
+    if signal.get("status") == "converted" and signal.get("converted_lead_id"):
+        return {
+            "signal_id": signal_id,
+            "lead_id": int(signal["converted_lead_id"]),
+            "already_converted": True,
+        }
+    email = str(signal.get("contact_email") or "")
+    domain = str(signal.get("company_domain") or "")
+    eligibility = check_discovery_eligibility(db_target, domain=domain, email=email)
+    if not eligibility["eligible"]:
+        raise ValueError(
+            f"Signal cannot be converted ({eligibility['reason']})."
+        )
+    company_name = str(signal.get("company_name") or "").strip() or (
+        domain or str(signal.get("author") or "Unknown company")
+    )
+    name = contact_name.strip() or str(signal.get("author") or "Unknown contact")
+    service = service_interest.strip() or (
+        str((signal.get("matched_keywords") or ["Voice AI"])[0]).title()
+        if signal.get("matched_keywords")
+        else "Voice AI"
+    )
+    company_id, lead_id = add_lead_with_company(
+        db_target,
+        company_name,
+        domain,
+        name,
+        "",
+        service,
+        email,
+        owner_id=owner_id,
+    )
+    observed = str(signal.get("published_at") or signal.get("created_at") or _now_iso())[:10]
+    add_evidence(
+        db_target,
+        lead_id,
+        str(signal.get("title") or "Buying signal"),
+        str(signal.get("source_url")),
+        observed,
+        verified=bool(signal.get("audit_passed")),
+        owner_id=owner_id,
+    )
+    with database(db_target) as connection:
+        connection.execute(
+            """UPDATE buying_signals
+               SET status = 'converted', converted_lead_id = ?
+               WHERE id = ?""",
+            (lead_id, signal_id),
+        )
+    return {
+        "signal_id": signal_id,
+        "company_id": company_id,
+        "lead_id": lead_id,
+        "already_converted": False,
+    }
+
+
 def _default_json_transport(url: str, timeout: int) -> tuple[int, dict[str, object]]:
-    request = Request(url, headers={"Accept": "application/json", "User-Agent": "LS-GTM/0.1"})
+    request = Request(url, headers={"Accept": "application/json", "User-Agent": "LS-GTM/0.2"})
     try:
         with urlopen(request, timeout=timeout) as response:
             raw = response.read().decode("utf-8")
@@ -294,19 +534,34 @@ def _default_json_transport(url: str, timeout: int) -> tuple[int, dict[str, obje
         return 503, {}
 
 
+def _hn_query_url(query: str, limit: int) -> str:
+    cutoff = int((_now() - timedelta(days=get_signal_max_age_days())).timestamp())
+    phrase = query.strip()
+    params = {
+        "query": f'"{phrase}"' if " " in phrase else phrase,
+        "hitsPerPage": limit,
+        "tags": "(story,comment,ask_hn)",
+        "numericFilters": f"created_at_i>{cutoff}",
+        "restrictSearchableAttributes": "title,comment_text,story_text",
+    }
+    return f"{HN_ALGOLIA_URL}?{urlencode(params)}"
+
+
 def fetch_hn_algolia_signals(
     db_target: DatabaseTarget,
     query: str,
     *,
     limit: int = 20,
-    transport: Optional[JSONTransport] = None,
+    transport: JSONTransport | None = None,
+    owner_id: str = "local",
+    use_llm_audit: bool = False,
 ) -> dict[str, object]:
     """Pull buying signals from Hacker News's official public Algolia API (no scraping)."""
     clean_query = query.strip()
     if not clean_query:
         raise ValueError("Search query is required.")
     bounded_limit = min(max(limit, 1), 50)
-    url = f"{HN_ALGOLIA_URL}?{urlencode({'query': clean_query, 'hitsPerPage': bounded_limit})}"
+    url = _hn_query_url(clean_query, bounded_limit)
     tx = transport or _default_json_transport
     status, payload = tx(url, 10)
     if status < 200 or status >= 300:
@@ -314,6 +569,9 @@ def fetch_hn_algolia_signals(
     hits = payload.get("hits") if isinstance(payload.get("hits"), list) else []
     stored = 0
     qualified = 0
+    skipped = 0
+    seen_ids: set[str] = set()
+    seen_titles: set[str] = set()
     for hit in hits:
         if not isinstance(hit, dict):
             continue
@@ -321,9 +579,19 @@ def fetch_hn_algolia_signals(
         title = str(hit.get("title") or hit.get("story_title") or "").strip()
         body = str(hit.get("story_text") or hit.get("comment_text") or "").strip()
         if not object_id or not (title or body):
+            skipped += 1
             continue
+        title_key = " ".join((title or body[:80]).lower().split())
+        if object_id in seen_ids or title_key in seen_titles:
+            skipped += 1
+            continue
+        seen_ids.add(object_id)
+        seen_titles.add(title_key)
         source_url = str(hit.get("url") or f"https://news.ycombinator.com/item?id={object_id}")
+        if not source_url.startswith(("http://", "https://")):
+            source_url = f"https://news.ycombinator.com/item?id={object_id}"
         author = str(hit.get("author") or "")
+        published_at = str(hit.get("created_at") or "")
         record = record_buying_signal(
             db_target,
             source="hackernews",
@@ -332,6 +600,9 @@ def fetch_hn_algolia_signals(
             body=body,
             source_url=source_url,
             author=author,
+            published_at=published_at,
+            owner_id=owner_id,
+            use_llm_audit=use_llm_audit,
         )
         stored += 1
         if record["audit_passed"]:
@@ -342,4 +613,5 @@ def fetch_hn_algolia_signals(
         "fetched": len(hits),
         "stored": stored,
         "qualified": qualified,
+        "skipped_duplicates": skipped,
     }
