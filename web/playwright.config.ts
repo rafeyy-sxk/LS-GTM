@@ -4,7 +4,7 @@ export default defineConfig({
   testDir: "./e2e",
   timeout: 60_000,
   use: {
-    baseURL: "http://127.0.0.1:3002",
+    baseURL: "http://127.0.0.1:3003",
     viewport: { width: 1440, height: 900 },
   },
   webServer: [
@@ -15,8 +15,8 @@ export default defineConfig({
       timeout: 60_000,
     },
     {
-      command: "npm run start -- --port 3002",
-      url: "http://127.0.0.1:3002/login",
+      command: "npm run start -- --port 3003",
+      url: "http://127.0.0.1:3003/login",
       reuseExistingServer: true,
       timeout: 120_000,
     },

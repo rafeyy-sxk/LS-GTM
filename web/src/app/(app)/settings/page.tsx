@@ -6,7 +6,7 @@ import { Card, cnButton } from "@/components/ui";
 import { api, type Summary } from "@/lib/api";
 
 type Keyword = { id: number; keyword: string; weight: number };
-type Service = { service_id: string; name: string; keywords: string[]; pain_phrases: string[] };
+type Service = { service_id: string; name: string; keywords: string[]; pain_phrases: string[]; negative_phrases: string[]; budget_patterns: string[] };
 
 export default function SettingsPage() {
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -74,11 +74,33 @@ export default function SettingsPage() {
         <h2 className="mb-3 font-semibold">Service profile</h2>
         <div className="grid gap-3">
           {services.map((service) => (
-            <div key={service.service_id} className="rounded-xl border border-[var(--border)] p-3 text-sm">
-              <div className="font-medium">{service.name}</div>
-              <div className="mt-1 text-[var(--muted)]">Keywords: {service.keywords.join(", ")}</div>
-              <div className="text-[var(--muted)]">Pain phrases: {service.pain_phrases.join(", ")}</div>
-            </div>
+            <form
+              key={service.service_id}
+              className="grid gap-2 rounded-xl border border-[var(--border)] p-3 text-sm"
+              onSubmit={async (event) => {
+                event.preventDefault();
+                const form = new FormData(event.currentTarget);
+                await api(`/api/services/${service.service_id}`, {
+                  method: "PATCH",
+                  body: JSON.stringify({
+                    name: String(form.get("name") || service.name),
+                    keywords: String(form.get("keywords") || "").split(",").map((item) => item.trim()).filter(Boolean),
+                    pain_phrases: String(form.get("pain") || "").split(",").map((item) => item.trim()).filter(Boolean),
+                    negative_phrases: String(form.get("negative") || "").split(",").map((item) => item.trim()).filter(Boolean),
+                    budget_patterns: String(form.get("budget") || "").split(",").map((item) => item.trim()).filter(Boolean),
+                  }),
+                });
+                toast.success(`${service.name} saved`);
+                await refresh();
+              }}
+            >
+              <input name="name" defaultValue={service.name} className="rounded-xl border border-[var(--border)] px-3 py-2" />
+              <input name="keywords" defaultValue={service.keywords.join(", ")} className="rounded-xl border border-[var(--border)] px-3 py-2" />
+              <input name="pain" defaultValue={service.pain_phrases.join(", ")} className="rounded-xl border border-[var(--border)] px-3 py-2" />
+              <input name="negative" defaultValue={(service.negative_phrases || []).join(", ")} className="rounded-xl border border-[var(--border)] px-3 py-2" />
+              <input name="budget" defaultValue={(service.budget_patterns || []).join(", ")} className="rounded-xl border border-[var(--border)] px-3 py-2" />
+              <button className={cnButton("primary")} type="submit">Save {service.name}</button>
+            </form>
           ))}
         </div>
       </Card>
