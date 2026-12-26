@@ -4,13 +4,22 @@ const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
 const stages = ["new", "researching", "qualified", "proposal", "won", "lost"];
 const state = { page: 1, pageSize: 25, total: 0, selectedLeadId: null, searchTimer: null };
 let openLead;
+
 const elements = {
+  alertBanner: document.querySelector("#alert-banner"),
   companyCount: document.querySelector("#company-count"),
   leadCount: document.querySelector("#lead-count"),
+  signalCount: document.querySelector("#signal-count"),
   draftCount: document.querySelector("#draft-count"),
   qualifiedCount: document.querySelector("#qualified-count"),
   leadTotal: document.querySelector("#lead-total"),
   leadRows: document.querySelector("#lead-rows"),
+  signalRows: document.querySelector("#signal-rows"),
+  signalSource: document.querySelector("#signal-source-filter"),
+  signalQualifiedOnly: document.querySelector("#signal-qualified-only"),
+  keywordChips: document.querySelector("#keyword-chips"),
+  integrationList: document.querySelector("#integration-list"),
+  domainHealthList: document.querySelector("#domain-health-list"),
   draftList: document.querySelector("#draft-list"),
   detail: document.querySelector("#lead-detail"),
   status: document.querySelector("#status-message"),
@@ -20,6 +29,12 @@ const elements = {
   pageLabel: document.querySelector("#page-label"),
   previous: document.querySelector("#previous-page"),
   next: document.querySelector("#next-page"),
+  outreachMode: document.querySelector("#control-outreach-mode"),
+  discoveryStatus: document.querySelector("#control-discovery-status"),
+  budget: document.querySelector("#control-budget"),
+  inboxCap: document.querySelector("#control-inbox-cap"),
+  cooldown: document.querySelector("#control-cooldown"),
+  suppressed: document.querySelector("#control-suppressed"),
 };
 
 function node(tag, text = "", className = "") {
@@ -30,7 +45,7 @@ function node(tag, text = "", className = "") {
 }
 
 function labelFor(value) {
-  return value ? value.replaceAll("_", " ") : "—";
+  return value ? String(value).replaceAll("_", " ") : "—";
 }
 
 function setStatus(message, isError = false) {
@@ -40,9 +55,11 @@ function setStatus(message, isError = false) {
 
 async function request(path, options = {}) {
   const headers = { Accept: "application/json", ...options.headers };
+  if (options.body !== undefined || options.method === "DELETE") {
+    headers["X-LSGTM-CSRF"] = csrfToken;
+  }
   if (options.body !== undefined) {
     headers["Content-Type"] = "application/json";
-    headers["X-LSGTM-CSRF"] = csrfToken;
   }
   const response = await fetch(path, { ...options, headers });
   const result = await response.json();
@@ -56,13 +73,157 @@ async function refreshSummary() {
   elements.leadCount.textContent = summary.lead_count;
   elements.draftCount.textContent = summary.pending_drafts;
   elements.qualifiedCount.textContent = summary.stage_counts.qualified || 0;
+
+  const controls = summary.controls || {};
+  const budget = summary.budget || {};
+  elements.outreachMode.textContent = controls.outreach_mode || "DRAFT_ONLY";
+  elements.discoveryStatus.textContent = controls.discovery_enabled ? "Running hourly" : "Paused (safety brake)";
+  elements.budget.textContent = `$${Number(budget.daily_spend_usd || 0).toFixed(2)} / $${Number(budget.budget_cap_usd || 5).toFixed(2)}`;
+  elements.inboxCap.textContent = `${controls.sends_per_inbox_min || 25}–${controls.sends_per_inbox_max || 30} / day`;
+  elements.cooldown.textContent = `${controls.reaudit_cooldown_days || 75} days`;
+  elements.suppressed.textContent = `${summary.suppressed_count || 0} blocked`;
+
+  const unackAlerts = (summary.alerts || []).filter((item) => !item.acknowledged);
+  if (unackAlerts.length) {
+    elements.alertBanner.hidden = false;
+    elements.alertBanner.textContent = unackAlerts[0].message;
+  } else {
+    elements.alertBanner.hidden = true;
+    elements.alertBanner.textContent = "";
+  }
+}
+
+async function refreshKeywords() {
+  const keywords = await request("/api/keywords");
+  elements.keywordChips.replaceChildren();
+  if (!keywords.length) {
+    elements.keywordChips.append(node("span", "Using default niche keywords (voice ai, sms ai, crm automation).", "muted"));
+    return;
+  }
+  for (const item of keywords) {
+    const chip = node("span", "", "chip");
+    chip.append(node("span", item.keyword));
+    const remove = node("button", "×");
+    remove.type = "button";
+    remove.setAttribute("aria-label", `Remove ${item.keyword}`);
+    remove.addEventListener("click", async () => {
+      try {
+        await request(`/api/keywords/${item.id}`, { method: "DELETE" });
+        await refreshKeywords();
+        setStatus(`Removed keyword "${item.keyword}".`);
+      } catch (error) {
+        setStatus(error.message, true);
+      }
+    });
+    chip.append(remove);
+    elements.keywordChips.append(chip);
+  }
+}
+
+async function refreshSignals() {
+  const params = new URLSearchParams();
+  if (elements.signalSource.value) params.set("source", elements.signalSource.value);
+  if (elements.signalQualifiedOnly.checked) params.set("qualified_only", "true");
+  const signals = await request(`/api/signals?${params}`);
+  const qualifiedCount = signals.filter((s) => s.audit_passed).length;
+  elements.signalCount.textContent = qualifiedCount;
+  elements.signalRows.replaceChildren();
+  if (!signals.length) {
+    const row = node("tr");
+    const cell = node("td", "No buying signals yet. Add niche keywords or pull from Hacker News.", "empty-state");
+    cell.colSpan = 5;
+    row.append(cell);
+    elements.signalRows.append(row);
+    return;
+  }
+  for (const signal of signals) {
+    const row = node("tr");
+    const titleCell = node("td");
+    const link = node("a", signal.title, "signal-link");
+    link.href = signal.source_url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    titleCell.append(link, node("span", labelFor(signal.source), "lead-company"));
+
+    const scoreCell = node("td");
+    const wrap = node("div", "", "score-wrap");
+    const bar = node("div", "", "score-bar");
+    const fill = node("div", "", `score-fill${signal.audit_passed ? "" : " low"}`);
+    fill.style.width = `${signal.confidence_score}%`;
+    bar.append(fill);
+    wrap.append(bar, node("span", `${signal.confidence_score}%`, "tabular"));
+    scoreCell.append(wrap);
+
+    const budgetCell = node("td", signal.budget_signal || "unconfirmed");
+    const gapCell = node("td");
+    gapCell.append(
+      node("span", signal.gap_summary || "—", "lead-name"),
+      node("span", signal.recommended_fix || "", "lead-company")
+    );
+
+    const statusCell = node("td");
+    const pillClass = signal.audit_passed ? "pill-green" : "pill-gray";
+    statusCell.append(node("span", signal.audit_passed ? "Ready (75%+)" : "Auditing", `pill ${pillClass}`));
+
+    row.append(titleCell, scoreCell, budgetCell, gapCell, statusCell);
+    elements.signalRows.append(row);
+  }
+}
+
+async function refreshIntegrations() {
+  const integrations = await request("/api/integrations");
+  elements.integrationList.replaceChildren();
+  for (const item of integrations) {
+    const card = node("article", "", "integration-card");
+    const top = node("div", "", "integration-top");
+    top.append(node("h3", item.label));
+    const pillClass = item.status === "connected" ? "pill-green"
+      : item.status === "ready" || item.status === "pending_oauth" ? "pill-amber"
+      : "pill-gray";
+    top.append(node("span", labelFor(item.status), `pill ${pillClass}`));
+
+    const desc = node("p", `${item.protocol}${item.display_name ? ` · ${item.display_name}` : ""}`, "muted");
+    const button = node("button", item.configured ? `Connect ${item.label}` : "Add OAuth keys in env", "button button-quiet");
+    button.type = "button";
+    button.disabled = !item.configured || !item.connect_path;
+    if (item.configured && item.connect_path) {
+      button.addEventListener("click", async () => {
+        try {
+          const result = await request(item.connect_path, { method: "POST", body: JSON.stringify({}) });
+          setStatus(`OAuth URL ready for ${item.label}. Redirecting…`);
+          if (result.authorization_url) window.open(result.authorization_url, "_blank", "noopener,noreferrer");
+        } catch (error) {
+          setStatus(error.message, true);
+        }
+      });
+    }
+    card.append(top, desc, button);
+    elements.integrationList.append(card);
+  }
+}
+
+async function refreshDomains() {
+  const domains = await request("/api/domains");
+  elements.domainHealthList.replaceChildren();
+  if (!domains.length) {
+    elements.domainHealthList.append(node("p", "No sending domains registered yet.", "empty-state"));
+    return;
+  }
+  for (const domain of domains) {
+    const row = node("div", "", "domain-row");
+    const meta = node("div");
+    meta.append(
+      node("span", domain.domain, "lead-name"),
+      node("span", `Bounce rate: ${(Number(domain.bounce_rate || 0) * 100).toFixed(2)}%`, "lead-company")
+    );
+    const pillClass = domain.status === "healthy" ? "pill-green" : domain.status === "failing" ? "pill-red" : "pill-gray";
+    row.append(meta, node("span", labelFor(domain.status), `pill ${pillClass}`));
+    elements.domainHealthList.append(row);
+  }
 }
 
 function leadQuery() {
-  const params = new URLSearchParams({
-    page: state.page,
-    page_size: state.pageSize,
-  });
+  const params = new URLSearchParams({ page: state.page, page_size: state.pageSize });
   if (elements.search.value.trim()) params.set("q", elements.search.value.trim());
   if (elements.stage.value) params.set("stage", elements.stage.value);
   if (elements.qualification.value) params.set("qualification", elements.qualification.value);
@@ -124,13 +285,11 @@ async function renderDrafts() {
     const open = node("button", "Open lead", "button button-quiet");
     open.type = "button";
     open.addEventListener("click", () => openLead(draft.lead_id));
-    card.append(open);
-    card.append(node("p", draft.body, "draft-preview"));
+    card.append(open, node("p", draft.body, "draft-preview"));
     const form = node("form", "", "draft-actions");
     const noteLabel = node("label", "Review note (optional)");
     const note = node("textarea");
     note.name = "note";
-    note.required = false;
     noteLabel.append(note);
     const approve = node("button", "Approve", "button button-primary");
     approve.type = "submit";
@@ -161,7 +320,15 @@ async function renderDrafts() {
 }
 
 async function refreshAll(leadId = null) {
-  await Promise.all([refreshSummary(), refreshLeads(), renderDrafts()]);
+  await Promise.all([
+    refreshSummary(),
+    refreshKeywords(),
+    refreshSignals(),
+    refreshLeads(),
+    renderDrafts(),
+    refreshIntegrations(),
+    refreshDomains(),
+  ]);
   if (leadId) await openLead(leadId);
 }
 
@@ -181,6 +348,36 @@ openLead = createLeadDetail({
   state,
 });
 
+document.querySelector("#keyword-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const keyword = new FormData(form).get("keyword");
+  try {
+    await request("/api/keywords", { method: "POST", body: JSON.stringify({ keyword }) });
+    form.reset();
+    await refreshKeywords();
+    setStatus(`Added niche keyword "${keyword}".`);
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+});
+
+document.querySelector("#hn-pull-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const query = new FormData(form).get("query");
+  try {
+    const result = await request("/api/signals/pull/hn", {
+      method: "POST",
+      body: JSON.stringify({ query, limit: 15 }),
+    });
+    await refreshSignals();
+    setStatus(`Pulled ${result.stored} Hacker News signals (${result.qualified} passed 75%+ audit).`);
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+});
+
 document.querySelector("#new-lead-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
@@ -190,14 +387,20 @@ document.querySelector("#new-lead-form").addEventListener("submit", async (event
     form.reset();
     state.page = 1;
     await refreshAll(result.lead_id);
-    setStatus("Lead added to your local CRM.");
+    setStatus("Lead added to your pipeline.");
   } catch (error) {
     setStatus(error.message, true);
   }
 });
 
+for (const filter of [elements.signalSource, elements.signalQualifiedOnly]) {
+  filter.addEventListener("change", () => refreshSignals().catch((error) => setStatus(error.message, true)));
+}
 for (const filter of [elements.stage, elements.qualification]) {
-  filter.addEventListener("change", () => { state.page = 1; refreshLeads().catch((error) => setStatus(error.message, true)); });
+  filter.addEventListener("change", () => {
+    state.page = 1;
+    refreshLeads().catch((error) => setStatus(error.message, true));
+  });
 }
 elements.search.addEventListener("input", () => {
   clearTimeout(state.searchTimer);

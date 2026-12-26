@@ -189,6 +189,36 @@ CREATE TABLE IF NOT EXISTS upwork_jobs (
     created_at TEXT NOT NULL,
     UNIQUE(owner_id, upwork_job_id)
 );
+CREATE TABLE IF NOT EXISTS niche_keywords (
+    id INTEGER PRIMARY KEY,
+    keyword TEXT NOT NULL UNIQUE,
+    weight INTEGER NOT NULL DEFAULT 10,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS buying_signals (
+    id INTEGER PRIMARY KEY,
+    source TEXT NOT NULL
+        CHECK (source IN ('hackernews', 'reddit', 'x', 'upwork', 'linkedin', 'web')),
+    external_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    source_url TEXT NOT NULL,
+    author TEXT NOT NULL DEFAULT '',
+    company_name TEXT NOT NULL DEFAULT '',
+    company_domain TEXT NOT NULL DEFAULT '',
+    contact_email TEXT NOT NULL DEFAULT '',
+    matched_keywords_json TEXT NOT NULL DEFAULT '[]',
+    budget_signal TEXT NOT NULL DEFAULT '',
+    gap_summary TEXT NOT NULL DEFAULT '',
+    recommended_fix TEXT NOT NULL DEFAULT '',
+    confidence_score INTEGER NOT NULL DEFAULT 0,
+    audit_passed INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'new'
+        CHECK (status IN ('new', 'qualified', 'rejected', 'converted')),
+    created_at TEXT NOT NULL,
+    UNIQUE(source, external_id)
+);
 CREATE TABLE IF NOT EXISTS ai_provider_attempts (
     id INTEGER PRIMARY KEY,
     run_id TEXT NOT NULL,
@@ -228,6 +258,7 @@ CREATE INDEX IF NOT EXISTS idx_reply_events_lead_id ON reply_events(lead_id);
 CREATE INDEX IF NOT EXISTS idx_domain_checks_domain ON domain_health_checks(domain);
 CREATE INDEX IF NOT EXISTS idx_system_alerts_created_at ON system_alerts(created_at);
 CREATE INDEX IF NOT EXISTS idx_upwork_jobs_owner_id ON upwork_jobs(owner_id);
+CREATE INDEX IF NOT EXISTS idx_buying_signals_score ON buying_signals(confidence_score DESC);
 """
 
 POSTGRES_SCHEMA = """
@@ -415,6 +446,36 @@ CREATE TABLE IF NOT EXISTS upwork_jobs (
     created_at TEXT NOT NULL,
     UNIQUE(owner_id, upwork_job_id)
 );
+CREATE TABLE IF NOT EXISTS niche_keywords (
+    id BIGSERIAL PRIMARY KEY,
+    keyword TEXT NOT NULL UNIQUE,
+    weight INTEGER NOT NULL DEFAULT 10,
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS buying_signals (
+    id BIGSERIAL PRIMARY KEY,
+    source TEXT NOT NULL
+        CHECK (source IN ('hackernews', 'reddit', 'x', 'upwork', 'linkedin', 'web')),
+    external_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    source_url TEXT NOT NULL,
+    author TEXT NOT NULL DEFAULT '',
+    company_name TEXT NOT NULL DEFAULT '',
+    company_domain TEXT NOT NULL DEFAULT '',
+    contact_email TEXT NOT NULL DEFAULT '',
+    matched_keywords_json TEXT NOT NULL DEFAULT '[]',
+    budget_signal TEXT NOT NULL DEFAULT '',
+    gap_summary TEXT NOT NULL DEFAULT '',
+    recommended_fix TEXT NOT NULL DEFAULT '',
+    confidence_score INTEGER NOT NULL DEFAULT 0,
+    audit_passed BOOLEAN NOT NULL DEFAULT FALSE,
+    status TEXT NOT NULL DEFAULT 'new'
+        CHECK (status IN ('new', 'qualified', 'rejected', 'converted')),
+    created_at TEXT NOT NULL,
+    UNIQUE(source, external_id)
+);
 CREATE TABLE IF NOT EXISTS ai_provider_attempts (
     id BIGSERIAL PRIMARY KEY,
     run_id TEXT NOT NULL,
@@ -454,6 +515,7 @@ CREATE INDEX IF NOT EXISTS idx_reply_events_lead_id ON reply_events(lead_id);
 CREATE INDEX IF NOT EXISTS idx_domain_checks_domain ON domain_health_checks(domain);
 CREATE INDEX IF NOT EXISTS idx_system_alerts_created_at ON system_alerts(created_at);
 CREATE INDEX IF NOT EXISTS idx_upwork_jobs_owner_id ON upwork_jobs(owner_id);
+CREATE INDEX IF NOT EXISTS idx_buying_signals_score ON buying_signals(confidence_score DESC);
 ALTER TABLE companies ADD COLUMN IF NOT EXISTS owner_id TEXT;
 ALTER TABLE companies ADD COLUMN IF NOT EXISTS next_eligible_at TEXT;
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS owner_id TEXT;

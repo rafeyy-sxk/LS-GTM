@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import sqlite3
 from http import HTTPStatus
@@ -22,6 +23,14 @@ from lsgtm.safeguards import (
     list_suppressions,
     run_domain_deliverability_checks,
     upsert_sending_domain,
+)
+from lsgtm.signals import (
+    add_niche_keyword,
+    delete_niche_keyword,
+    fetch_hn_algolia_signals,
+    list_buying_signals,
+    list_niche_keywords,
+    record_buying_signal,
 )
 from lsgtm.upwork import (
     build_authorization_url,
@@ -49,6 +58,7 @@ from lsgtm.workflow import (
 from lsgtm.web_protocol import (
     CHANNEL_STATUS_ROUTE,
     DRAFT_REVIEW_ROUTE,
+    KEYWORD_ROUTE,
     LEAD_ROUTE,
     MAX_BODY_SIZE,
     QUALIFICATIONS,
@@ -159,6 +169,17 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._error(HTTPStatus.FORBIDDEN, "Only the local dashboard host is allowed.")
             return
         path, query = parse_path_and_query(self.path)
+        if path == "/login":
+            try:
+                body = (STATIC_DIR / "login.html").read_bytes()
+            except OSError:
+                self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "Login page is unavailable.")
+                return
+            page = body.decode("utf-8").replace(
+                "__LSGTM_CSRF_TOKEN__", self.server.csrf_token
+            )
+            self._send(HTTPStatus.OK, page.encode("utf-8"), "text/html; charset=utf-8")
+            return
         if path in {"/", "/index.html"}:
             try:
                 body = (STATIC_DIR / "index.html").read_bytes()
@@ -229,6 +250,65 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     ),
                 )
                 return
+            if path == "/api/integrations":
+                upwork = get_upwork_status(self.server.db_path, self._owner_id())
+                linkedin_ok = bool(
+                    os.environ.get("LINKEDIN_CLIENT_ID")
+                    and os.environ.get("LINKEDIN_CLIENT_SECRET")
+                )
+                x_ok = bool(
+                    os.environ.get("X_CLIENT_ID") and os.environ.get("X_CLIENT_SECRET")
+                )
+                self._json(
+                    HTTPStatus.OK,
+                    [
+                        {
+                            "id": "upwork",
+                            "label": "Upwork",
+                            "protocol": "OAuth 2.0 + GraphQL",
+                            "configured": bool(upwork["configured"]),
+                            "status": upwork["status"],
+                            "display_name": upwork.get("display_name", ""),
+                            "connect_path": "/api/integrations/upwork/connect",
+                        },
+                        {
+                            "id": "linkedin",
+                            "label": "LinkedIn",
+                            "protocol": "OAuth 2.0",
+                            "configured": linkedin_ok,
+                            "status": "ready" if linkedin_ok else "not_configured",
+                            "display_name": "",
+                            "connect_path": "",
+                        },
+                        {
+                            "id": "x",
+                            "label": "X",
+                            "protocol": "OAuth 2.0 PKCE",
+                            "configured": x_ok,
+                            "status": "ready" if x_ok else "not_configured",
+                            "display_name": "",
+                            "connect_path": "",
+                        },
+                    ],
+                )
+                return
+            if path == "/api/keywords":
+                self._json(HTTPStatus.OK, list_niche_keywords(self.server.db_path))
+                return
+            if path == "/api/signals":
+                source = query_text(query, "source")
+                min_score = query_int(query, "min_score", 0)
+                qualified_only = query_text(query, "qualified_only") == "true"
+                self._json(
+                    HTTPStatus.OK,
+                    list_buying_signals(
+                        self.server.db_path,
+                        source=source,
+                        min_score=min_score,
+                        qualified_only=qualified_only,
+                    ),
+                )
+                return
             if path == "/api/discovery/eligibility":
                 domain = query_text(query, "domain")
                 email = query_text(query, "email")
@@ -285,6 +365,29 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "The local database operation failed.")
             return
         self._error(HTTPStatus.NOT_FOUND, "Route not found.")
+
+    def do_DELETE(self) -> None:
+        if not self._host_is_local() or not self._origin_is_local():
+            self._error(HTTPStatus.FORBIDDEN, "Only same-origin local requests are allowed.")
+            return
+        if self.headers.get("X-LSGTM-CSRF", "") != self.server.csrf_token:
+            self._error(HTTPStatus.FORBIDDEN, "The local request token is missing or invalid.")
+            return
+        try:
+            path, _ = parse_path_and_query(self.path)
+            keyword_match = KEYWORD_ROUTE.fullmatch(path)
+            if keyword_match:
+                delete_niche_keyword(
+                    self.server.db_path, parse_resource_id(keyword_match.group(1))
+                )
+                self._json(HTTPStatus.OK, {"deleted": True})
+                return
+            self._error(HTTPStatus.NOT_FOUND, "Route not found.")
+        except ValueError as error:
+            status = HTTPStatus.NOT_FOUND if "was not found" in str(error) else HTTPStatus.BAD_REQUEST
+            self._error(status, str(error))
+        except (sqlite3.Error, DatabaseError):
+            self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "The local database operation failed.")
 
     def do_PATCH(self) -> None:
         if not self._host_is_local() or not self._origin_is_local():
@@ -413,6 +516,50 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._json(
                 HTTPStatus.OK,
                 disconnect_upwork(self.server.db_path, self._owner_id()),
+            )
+            return
+
+        if path == "/api/keywords":
+            weight_raw = payload.get("weight", 10)
+            if isinstance(weight_raw, bool) or not isinstance(weight_raw, int):
+                raise ValueError("weight must be a whole number.")
+            self._json(
+                HTTPStatus.CREATED,
+                add_niche_keyword(
+                    self.server.db_path,
+                    self._string(payload, "keyword"),
+                    weight=weight_raw,
+                ),
+            )
+            return
+
+        if path == "/api/signals":
+            record = record_buying_signal(
+                self.server.db_path,
+                source=self._string(payload, "source"),
+                external_id=self._string(payload, "external_id"),
+                title=self._string(payload, "title"),
+                body=self._string(payload, "body", required=False),
+                source_url=self._string(payload, "source_url"),
+                author=self._string(payload, "author", required=False),
+                company_name=self._string(payload, "company_name", required=False),
+                company_domain=self._string(payload, "company_domain", required=False),
+                contact_email=self._string(payload, "contact_email", required=False),
+            )
+            self._json(HTTPStatus.CREATED, record)
+            return
+
+        if path == "/api/signals/pull/hn":
+            limit_raw = payload.get("limit", 15)
+            if isinstance(limit_raw, bool) or not isinstance(limit_raw, int):
+                raise ValueError("limit must be a whole number.")
+            self._json(
+                HTTPStatus.OK,
+                fetch_hn_algolia_signals(
+                    self.server.db_path,
+                    self._string(payload, "query"),
+                    limit=limit_raw,
+                ),
             )
             return
 

@@ -8,10 +8,12 @@ MAX_BODY_SIZE = 16_384
 LEAD_ROUTE = re.compile(r"^/api/leads/(\d+)(?:/(evidence|activities|qualification|stage|suppress|cooldown|drafts))?$")
 DRAFT_REVIEW_ROUTE = re.compile(r"^/api/drafts/(\d+)/review$")
 CHANNEL_STATUS_ROUTE = re.compile(r"^/api/channels/([a-z0-9_-]+)/status$")
+KEYWORD_ROUTE = re.compile(r"^/api/keywords/(\d+)$")
 STATIC_FILES = {
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/lead-detail.js": ("lead-detail.js", "text/javascript; charset=utf-8"),
+    "/login.js": ("login.js", "text/javascript; charset=utf-8"),
 }
 STAGES = {"new", "researching", "qualified", "proposal", "won", "lost"}
 QUALIFICATIONS = {"pending", "qualified", "not_fit"}
