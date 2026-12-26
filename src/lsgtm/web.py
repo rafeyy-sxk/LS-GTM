@@ -9,7 +9,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from lsgtm.ai_status import ai_status
 from lsgtm.ai_telemetry import AiTelemetryStore
+from lsgtm.analytics import dashboard_analytics
+from lsgtm.auth import AuthError, cron_authorized, is_hosted, owner_id_from_authorization
 from lsgtm.channels import get_channel_status, list_channel_statuses
 from lsgtm.controls import get_controls, list_alerts, update_controls
 from lsgtm.db import DatabaseError, DatabaseTarget, initialize_database, resolve_database_target
@@ -82,6 +85,7 @@ from lsgtm.web_protocol import (
     query_int,
     query_text,
 )
+from lsgtm.webhook_auth import webhook_authorized
 from lsgtm.workflow import (
     create_outreach_draft,
     qualify_lead,
@@ -104,6 +108,7 @@ class DashboardServer(ThreadingHTTPServer):
         if os.environ.get("LSGTM_SEED_DEMO", "").strip().lower() in {"1", "true", "yes"}:
             seed_demo_data(self.db_path)
         self.csrf_token = secrets.token_urlsafe(32)
+        self.hosted = False
         super().__init__((host, port), DashboardHandler)
 
 
@@ -125,25 +130,62 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.send_header(
             "Content-Security-Policy",
             "default-src 'self'; style-src 'self'; script-src 'self'; "
-            "connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'",
+            "connect-src 'self' https://*.supabase.co; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'",
         )
         self.end_headers()
         self.wfile.write(body)
 
     def _json(self, status: int, payload: object) -> None:
-        body = json.dumps(payload, ensure_ascii=True).encode("utf-8")
+        body = json.dumps(payload, ensure_ascii=True, default=str).encode("utf-8")
         self._send(status, body, "application/json; charset=utf-8")
 
     def _error(self, status: int, message: str) -> None:
         self._json(status, {"error": message})
 
+    def _hosted(self) -> bool:
+        return bool(getattr(self.server, "hosted", False) or is_hosted())
+
     def _host_is_local(self) -> bool:
+        if self._hosted():
+            return True
         expected = f"127.0.0.1:{self.server.server_port}"
         return self.headers.get("Host", "").lower() == expected
 
     def _origin_is_local(self) -> bool:
+        if self._hosted():
+            return True
         expected = f"http://127.0.0.1:{self.server.server_port}"
         return self.headers.get("Origin", "") == expected
+
+    def _csrf_ok(self) -> bool:
+        if self._hosted():
+            return True
+        return self.headers.get("X-LSGTM-CSRF", "") == self.server.csrf_token
+
+    def _public_path(self, path: str) -> bool:
+        return path in {
+            "/",
+            "/index.html",
+            "/login",
+            "/config.js",
+            "/styles.css",
+            "/app.js",
+            "/lead-detail.js",
+            "/login.js",
+            "/api/health",
+        } or path.startswith("/unsubscribe/")
+
+    def _authorize_request(self, path: str) -> bool:
+        if not self._hosted() or self._public_path(path) or path.startswith("/api/cron/"):
+            return True
+        if path == "/api/webhooks/reply":
+            return True
+        try:
+            self._hosted_owner = owner_id_from_authorization(self.headers.get("Authorization", ""))
+        except AuthError as error:
+            self._error(HTTPStatus.UNAUTHORIZED, str(error))
+            return False
+        return True
 
     @staticmethod
     def _string(payload: dict[str, object], key: str, required: bool = True) -> str:
@@ -178,8 +220,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         return payload
 
     def _owner_id(self) -> str:
-        # Local single-user dashboard uses a fixed owner scope.
-        # In AWS Lambda/API Gateway, derive owner_id from Cognito JWT `sub` claim (never req.body).
+        if self._hosted():
+            return getattr(self, "_hosted_owner", "")
         return "local"
 
     def do_GET(self) -> None:
@@ -187,6 +229,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._error(HTTPStatus.FORBIDDEN, "Only the local dashboard host is allowed.")
             return
         path, query = parse_path_and_query(self.path)
+        if path == "/api/health":
+            status = ai_status()
+            self._json(HTTPStatus.OK, {"ok": True, "ai": status})
+            return
+        if path.startswith("/api/cron/"):
+            self._handle_cron(path)
+            return
+        if not self._authorize_request(path):
+            return
         if path == "/login":
             try:
                 body = (STATIC_DIR / "login.html").read_bytes()
@@ -244,8 +295,34 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 else:
                     self._json(HTTPStatus.OK, status)
                 return
+            if path == "/api/services":
+                from lsgtm.service_profile import ensure_service_profile
+
+                self._json(HTTPStatus.OK, ensure_service_profile(self.server.db_path))
+                return
+            if path == "/api/demand":
+                from lsgtm.free_sources import rank_demand
+                from lsgtm.service_profile import ensure_service_profile
+
+                services = ensure_service_profile(self.server.db_path)
+                self._json(HTTPStatus.OK, rank_demand(list_buying_signals(self.server.db_path), services)[:25])
+                return
+            if path == "/api/linkedin/tasks":
+                from lsgtm.reach import list_linkedin_tasks
+
+                self._json(HTTPStatus.OK, list_linkedin_tasks(self.server.db_path))
+                return
+            if path == "/api/calls":
+                from lsgtm.reach import list_call_tasks
+
+                self._json(HTTPStatus.OK, list_call_tasks(self.server.db_path))
+                return
+            if path == "/api/analytics":
+                self._json(HTTPStatus.OK, dashboard_analytics(self.server.db_path))
+                return
             if path == "/api/summary":
                 summary = dashboard_summary(self.server.db_path)
+                summary["ai"] = ai_status()
                 controls = get_controls(self.server.db_path)
                 summary["controls"] = controls
                 summary["budget"] = check_cost_circuit_breaker(self.server.db_path)
@@ -429,11 +506,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if not self._host_is_local() or not self._origin_is_local():
             self._error(HTTPStatus.FORBIDDEN, "Only same-origin local requests are allowed.")
             return
-        if self.headers.get("X-LSGTM-CSRF", "") != self.server.csrf_token:
+        if not self._csrf_ok():
             self._error(HTTPStatus.FORBIDDEN, "The local request token is missing or invalid.")
             return
         try:
             path, _ = parse_path_and_query(self.path)
+            if not self._authorize_request(path):
+                return
             keyword_match = KEYWORD_ROUTE.fullmatch(path)
             if keyword_match:
                 delete_niche_keyword(
@@ -452,14 +531,21 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if not self._host_is_local() or not self._origin_is_local():
             self._error(HTTPStatus.FORBIDDEN, "Only same-origin local requests are allowed.")
             return
-        if self.headers.get("X-LSGTM-CSRF", "") != self.server.csrf_token:
+        if not self._csrf_ok():
             self._error(HTTPStatus.FORBIDDEN, "The local request token is missing or invalid.")
             return
         try:
             payload = self._read_json()
             path, _ = parse_path_and_query(self.path)
+            if not self._authorize_request(path):
+                return
             if path == "/api/controls":
                 self._json(HTTPStatus.OK, update_controls(self.server.db_path, payload))
+                return
+            if path.startswith("/api/services/"):
+                from lsgtm.service_profile import save_service_profile
+
+                self._json(HTTPStatus.OK, save_service_profile(self.server.db_path, path.rsplit("/", 1)[-1], payload))
                 return
             self._error(HTTPStatus.NOT_FOUND, "Route not found.")
         except RequestBodyTooLarge as error:
@@ -474,12 +560,38 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if not self._host_is_local() or not self._origin_is_local():
             self._error(HTTPStatus.FORBIDDEN, "Only same-origin local requests are allowed.")
             return
-        if self.headers.get("X-LSGTM-CSRF", "") != self.server.csrf_token:
+        path, _ = parse_path_and_query(self.path)
+        if path.startswith("/api/cron/"):
+            self._handle_cron(path)
+            return
+        if path == "/api/webhooks/reply" and self._hosted():
+            raw_length = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(raw_length) if raw_length else b"{}"
+            if not webhook_authorized(
+                provided_secret=self.headers.get("X-LSGTM-Webhook-Secret", ""),
+                provided_signature=self.headers.get("X-LSGTM-Signature", ""),
+                body=raw,
+                require_configured=True,
+            ):
+                self._error(HTTPStatus.UNAUTHORIZED, "Webhook authentication failed.")
+                return
+            try:
+                payload = json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                self._error(HTTPStatus.BAD_REQUEST, "Request body must be valid UTF-8 JSON.")
+                return
+            try:
+                self._dispatch_post(path, payload if isinstance(payload, dict) else {})
+            except ValueError as error:
+                self._error(HTTPStatus.BAD_REQUEST, str(error))
+            return
+        if path != "/api/webhooks/reply" and not self._csrf_ok():
             self._error(HTTPStatus.FORBIDDEN, "The local request token is missing or invalid.")
+            return
+        if not self._authorize_request(path):
             return
         try:
             payload = self._read_json()
-            path, _ = parse_path_and_query(self.path)
             self._dispatch_post(path, payload)
         except RequestBodyTooLarge as error:
             self.close_connection = True
@@ -680,6 +792,28 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._json(HTTPStatus.OK, poll_inbox(self.server.db_path))
             return
 
+        if path == "/api/discovery/free":
+            from lsgtm.free_sources import run_free_discovery
+
+            self._json(HTTPStatus.OK, run_free_discovery(self.server.db_path))
+            return
+        if path.startswith("/api/calls/") and path.endswith("/outcome"):
+            from lsgtm.reach import log_call_outcome
+
+            task_id = parse_resource_id(path.split("/")[3])
+            self._json(HTTPStatus.OK, log_call_outcome(self.server.db_path, task_id, self._string(payload, "outcome")))
+            return
+        if path.startswith("/api/linkedin/tasks/") and path.endswith("/status"):
+            from lsgtm.reach import update_linkedin_status
+
+            task_id = parse_resource_id(path.split("/")[4])
+            self._json(HTTPStatus.OK, update_linkedin_status(self.server.db_path, task_id, self._string(payload, "status")))
+            return
+        if path == "/api/calls/build":
+            from lsgtm.reach import build_call_list
+
+            self._json(HTTPStatus.OK, build_call_list(self.server.db_path))
+            return
         if path == "/api/scheduler/run":
             job = self._string(payload, "job", required=False) or "hourly"
             self._json(
@@ -793,6 +927,21 @@ class DashboardHandler(BaseHTTPRequestHandler):
             model = self._string(payload, "ollama_model", required=False)
             result = create_outreach_draft(self.server.db_path, lead_id, channel, model)
             self._json(HTTPStatus.CREATED, result)
+        elif action == "audit":
+            from lsgtm.site_audit import audit_lead_website
+
+            self._json(HTTPStatus.OK, audit_lead_website(self.server.db_path, lead_id))
+        elif action == "linkedin":
+            from lsgtm.reach import create_linkedin_task
+
+            self._json(
+                HTTPStatus.CREATED,
+                create_linkedin_task(
+                    self.server.db_path,
+                    lead_id,
+                    self._string(payload, "profile_url", required=False),
+                ),
+            )
         elif action == "enrich":
             self._json(
                 HTTPStatus.OK,
@@ -803,6 +952,24 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     fetch_website=False,
                 ),
             )
+
+
+    def _handle_cron(self, path: str) -> None:
+        if not cron_authorized(self.headers.get("Authorization", "")):
+            self._error(HTTPStatus.UNAUTHORIZED, "Cron authentication failed.")
+            return
+        job = path.rsplit("/", 1)[-1]
+        if job not in {"hourly", "daily", "send", "replies"}:
+            self._error(HTTPStatus.NOT_FOUND, "Unknown cron job.")
+            return
+        self._json(HTTPStatus.OK, run_scheduler_tick(self.server.db_path, job=job))
+
+    def do_OPTIONS(self) -> None:
+        self.send_response(HTTPStatus.NO_CONTENT)
+        self.send_header("Access-Control-Allow-Origin", self.headers.get("Origin", "*"))
+        self.send_header("Access-Control-Allow-Headers", "authorization, content-type, x-lsgtm-csrf, x-lsgtm-webhook-secret")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
+        self.end_headers()
 
 
 def create_dashboard_server(

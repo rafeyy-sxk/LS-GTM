@@ -254,9 +254,9 @@ def list_alerts(
         if unacknowledged_only:
             rows = connection.execute(
                 """SELECT * FROM system_alerts
-                   WHERE acknowledged = 0
+                   WHERE acknowledged = ?
                    ORDER BY id DESC LIMIT ?""",
-                (bounded_limit,),
+                (False, bounded_limit),
             ).fetchall()
         else:
             rows = connection.execute(

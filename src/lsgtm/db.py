@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Union
 
-from lsgtm.migrations import POSTGRES_SCHEMA, SQLITE_SCHEMA, migrate_sqlite_schema
+from lsgtm.migrations import POSTGRES_SCHEMA, SQLITE_SCHEMA, migrate_postgres_schema, migrate_sqlite_schema
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parents[2] / "data" / "lsgtm.sqlite3"
 SCHEMA = SQLITE_SCHEMA
@@ -117,10 +117,19 @@ def resolve_database_target(value: str | Path | None = None) -> DatabaseTarget:
         target = os.environ.get("LSGTM_DB_PATH", str(DEFAULT_DB_PATH))
 
     if isinstance(target, str) and target.startswith("postgres://"):
-        return "postgresql://" + target[len("postgres://") :]
+        target = "postgresql://" + target[len("postgres://") :]
     if isinstance(target, str) and target.startswith("postgresql+psycopg://"):
-        return "postgresql://" + target[len("postgresql+psycopg://") :]
+        target = "postgresql://" + target[len("postgresql+psycopg://") :]
+    if isinstance(target, str) and target.startswith("postgresql://"):
+        return _normalize_postgres_url(target)
     return Path(target).expanduser() if not _is_postgres(target) else str(target)
+
+
+def _normalize_postgres_url(url: str) -> str:
+    if "sslmode=" in url:
+        return url
+    local = "localhost" in url or "127.0.0.1" in url
+    return url + ("&" if "?" in url else "?") + ("sslmode=disable" if local else "sslmode=require")
 
 
 def _is_postgres(target: DatabaseTarget) -> bool:
@@ -136,7 +145,8 @@ def connect(db_target: DatabaseTarget) -> Any:
                 "PostgreSQL DATABASE_URL requires installing the 'postgres' extra."
             ) from error
         try:
-            connection = psycopg.connect(db_target)
+            # Transaction-mode poolers such as Supabase/pgbouncer cannot use prepared statements.
+            connection = psycopg.connect(str(db_target), prepare_threshold=None)
         except psycopg.Error as error:
             raise DatabaseError("Could not connect to the configured PostgreSQL database.") from error
         return _PostgresConnection(connection, psycopg.Error)
@@ -173,3 +183,5 @@ def initialize_database(db_target: DatabaseTarget) -> None:
                 connection.execute(statement)
         if not postgres:
             migrate_sqlite_schema(connection)
+        else:
+            migrate_postgres_schema(connection)

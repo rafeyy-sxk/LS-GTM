@@ -20,6 +20,13 @@ def _secret_dir() -> Path:
     return path
 
 
+def _use_db() -> bool:
+    backend = os.environ.get("LSGTM_SECRET_BACKEND", "").strip().lower()
+    if backend == "db":
+        return True
+    return bool(os.environ.get("VERCEL") and os.environ.get("DATABASE_URL"))
+
+
 def _use_aws() -> bool:
     backend = os.environ.get("LSGTM_SECRET_BACKEND", "").strip().lower()
     if backend == "local":
@@ -40,6 +47,9 @@ def put_secret(ref: str, value: str) -> str:
     if _use_aws():
         _put_aws_secret(clean_ref, value)
         return clean_ref
+    if _use_db():
+        _put_db_secret(clean_ref, value)
+        return clean_ref
     path = _secret_dir() / _local_filename(clean_ref)
     path.write_text(value, encoding="utf-8")
     os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
@@ -52,6 +62,8 @@ def get_secret(ref: str) -> str:
         return ""
     if _use_aws():
         return _get_aws_secret(clean_ref)
+    if _use_db():
+        return _get_db_secret(clean_ref)
     path = _secret_dir() / _local_filename(clean_ref)
     if not path.exists():
         return ""
@@ -64,6 +76,9 @@ def delete_secret(ref: str) -> None:
         return
     if _use_aws():
         _delete_aws_secret(clean_ref)
+        return
+    if _use_db():
+        _delete_db_secret(clean_ref)
         return
     path = _secret_dir() / _local_filename(clean_ref)
     if path.exists():
@@ -83,6 +98,34 @@ def get_json_secret(ref: str) -> dict[str, object]:
     except json.JSONDecodeError:
         return {}
     return parsed if isinstance(parsed, dict) else {}
+
+
+def _put_db_secret(ref: str, value: str) -> None:
+    from datetime import datetime, timezone
+
+    from lsgtm.db import database, resolve_database_target
+
+    with database(resolve_database_target()) as connection:
+        connection.execute(
+            """INSERT INTO secret_store (ref, value, updated_at) VALUES (?, ?, ?)
+               ON CONFLICT(ref) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at""",
+            (ref, value, datetime.now(timezone.utc).isoformat()),
+        )
+
+
+def _get_db_secret(ref: str) -> str:
+    from lsgtm.db import database, resolve_database_target
+
+    with database(resolve_database_target()) as connection:
+        row = connection.execute("SELECT value FROM secret_store WHERE ref = ?", (ref,)).fetchone()
+    return str(row["value"]) if row is not None else ""
+
+
+def _delete_db_secret(ref: str) -> None:
+    from lsgtm.db import database, resolve_database_target
+
+    with database(resolve_database_target()) as connection:
+        connection.execute("DELETE FROM secret_store WHERE ref = ?", (ref,))
 
 
 def _local_filename(ref: str) -> str:

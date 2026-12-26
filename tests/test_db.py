@@ -58,7 +58,7 @@ class DatabaseTests(unittest.TestCase):
         ):
             target = resolve_database_target()
 
-        self.assertEqual(target, "postgresql://user:pass@localhost/db")
+        self.assertEqual(target, "postgresql://user:pass@localhost/db?sslmode=disable")
 
     def test_local_database_path_is_used_when_database_url_is_not_set(self):
         with patch.dict(

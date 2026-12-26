@@ -13,7 +13,7 @@ from lsgtm.db import DatabaseTarget, database
 from lsgtm.repository import add_evidence, add_lead_with_company, validate_source_url
 from lsgtm.safeguards import check_discovery_eligibility
 
-SIGNAL_SOURCES = ("hackernews", "reddit", "x", "upwork", "linkedin", "web", "csv")
+SIGNAL_SOURCES = ("hackernews", "reddit", "x", "upwork", "linkedin", "web", "csv", "remoteok", "wwr")
 HN_ALGOLIA_URL = "https://hn.algolia.com/api/v1/search_by_date"
 DEFAULT_MIN_AUDIT_CONFIDENCE = 75
 DEFAULT_SIGNAL_MAX_AGE_DAYS = 45
@@ -106,8 +106,8 @@ def add_niche_keyword(
                VALUES (?, ?, ?, ?)
                ON CONFLICT(keyword) DO UPDATE SET
                    weight = excluded.weight,
-                   active = 1""",
-            (clean, bounded_weight, True, timestamp),
+                   active = ?""",
+            (clean, bounded_weight, True, timestamp, True),
         )
         row = connection.execute(
             "SELECT * FROM niche_keywords WHERE keyword = ?", (clean,)
@@ -121,7 +121,8 @@ def list_niche_keywords(db_target: DatabaseTarget, *, active_only: bool = False)
     with database(db_target) as connection:
         if active_only:
             rows = connection.execute(
-                "SELECT * FROM niche_keywords WHERE active = 1 ORDER BY weight DESC, keyword"
+                "SELECT * FROM niche_keywords WHERE active = ? ORDER BY weight DESC, keyword",
+                (True,),
             ).fetchall()
         else:
             rows = connection.execute(
@@ -277,7 +278,7 @@ def maybe_llm_audit(
             run_id=f"signal-audit-{abs(hash(title)) % 10_000_000}",
             max_tokens=200,
         )
-    except (TaskDeferred, ValueError, RuntimeError):
+    except (TaskDeferred, ValueError, RuntimeError, OSError, TimeoutError):
         return scored
     try:
         parsed = json.loads(result.content)
@@ -439,7 +440,8 @@ def list_buying_signals(
         clauses.append("source = ?")
         params.append(source.strip().lower())
     if qualified_only:
-        clauses.append("audit_passed = 1")
+        clauses.append("audit_passed = ?")
+        params.append(True)
     if owner_id.strip():
         clauses.append("(owner_id = ? OR owner_id IS NULL OR owner_id = 'local')")
         params.append(owner_id.strip())

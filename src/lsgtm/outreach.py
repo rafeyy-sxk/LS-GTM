@@ -178,7 +178,7 @@ def enqueue_sequence_step(
             """INSERT INTO send_queue (
                    lead_id, draft_id, sequence_step_id, inbox_address, to_email,
                    subject, body, status, send_approved, owner_id, created_at, updated_at
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?)""",
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?)""",
             (
                 int(step["lead_id"]),
                 step["draft_id"],
@@ -187,6 +187,7 @@ def enqueue_sequence_step(
                 str(lead["email"] or ""),
                 str(step["subject"] or "Quick question"),
                 str(step["body"] or ""),
+                False,
                 owner_id,
                 timestamp,
                 timestamp,
@@ -207,9 +208,9 @@ def approve_queue_send(db_target: DatabaseTarget, queue_id: int) -> dict[str, ob
             raise ValueError("Only queued messages can be approved for sending.")
         connection.execute(
             """UPDATE send_queue
-               SET send_approved = 1, status = 'queued', blocked_reason = '', updated_at = ?
+               SET send_approved = ?, status = 'queued', blocked_reason = '', updated_at = ?
                WHERE id = ?""",
-            (timestamp, queue_id),
+            (True, timestamp, queue_id),
         )
         updated = connection.execute("SELECT * FROM send_queue WHERE id = ?", (queue_id,)).fetchone()
     return dict(updated)

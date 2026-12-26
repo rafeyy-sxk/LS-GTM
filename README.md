@@ -2,7 +2,7 @@
 
 Personal GTM and CRM system for finding clients for Voice AI, SMS AI, and GTM-automation services.
 
-Local development uses Python, SQLite, and a loopback dashboard. Hosted deploys use AWS Amplify Gen 2, Cognito, API Gateway, Lambda, and PostgreSQL.
+Local development uses Python, SQLite, and either the Next.js dashboard in `web/` or the vanilla loopback fallback. Hosted deploys currently target Vercel + Supabase. Amplify/Lambda remains available for later.
 
 ## What works
 
@@ -46,7 +46,30 @@ python3 -m ruff check src tests
 
 ## Hosted deploy
 
-See [DEPLOY.md](DEPLOY.md) for Amplify console Git deploys, required environment variables, Cognito, PostgreSQL, and Gmail setup.
+See [DEPLOY.md](DEPLOY.md) for Vercel + Supabase setup, the full environment variable list, Hobby cron limits, and the later Amplify path.
+
+## Free discovery, audit, and outreach
+
+With no AI and no paid APIs, LS-GTM can:
+
+- Score signals against the editable service profile
+- Pull HN, Reddit public JSON, RemoteOK, We Work Remotely RSS, CSV, and Upwork when a token exists
+- Audit a public homepage with timeouts and an SSRF guard
+- Generate email, LinkedIn, and call scripts from templates
+- Send through Gmail only when you explicitly enable real sending
+
+Optional keys: `PAGESPEED_API_KEY` for Google PageSpeed, Upwork OAuth, and Gmail app password for live mail. Twilio is not required.
+
+## AI is optional
+
+LS-GTM works with zero AI providers configured. If Ollama is unreachable and no cloud keys are set:
+
+- Signal scoring uses keyword and buyer/vendor rules
+- Drafts use the evidence template
+- Replies use the built-in classifier
+- Sequences and the send queue still run
+
+`GET /api/health` and the dashboard show `AI: off, using rules & templates`. If an optional model is requested and fails, the request falls back to the template instead of crashing.
 
 ## Compliance notes
 

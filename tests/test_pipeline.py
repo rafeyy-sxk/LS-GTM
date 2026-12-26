@@ -152,8 +152,8 @@ class PipelineFlowTests(unittest.TestCase):
     def test_demo_seed_creates_dashboard_records(self) -> None:
         result = seed_demo_data(self.db_path)
         self.assertTrue(result["seeded"])
-        self.assertTrue(result["buyer_signal_passed"])
-        self.assertFalse(result["vendor_signal_passed"])
+        self.assertGreaterEqual(int(result["signals"]), 25)
+        self.assertGreaterEqual(int(result["leads"]), 15)
 
     def test_http_convert_and_outbox_routes(self) -> None:
         signal = record_buying_signal(

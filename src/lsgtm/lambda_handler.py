@@ -68,7 +68,7 @@ def _response(status: int | HTTPStatus, payload: object) -> dict[str, object]:
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",
         },
-        "body": json.dumps(payload, ensure_ascii=True),
+        "body": json.dumps(payload, ensure_ascii=True, default=str),
     }
 
 

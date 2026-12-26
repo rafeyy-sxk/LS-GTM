@@ -32,7 +32,7 @@ def generate_ollama_draft(
         method="POST",
     )
     try:
-        with urlopen(request, timeout=90) as response:
+        with urlopen(request, timeout=8) as response:
             response_body = response.read().decode("utf-8")
     except URLError as error:
         raise ValueError(f"Local Ollama request failed: {error.reason}") from error

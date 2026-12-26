@@ -1,113 +1,103 @@
-# Deploy LS-GTM on AWS Amplify
+# Deploy LS-GTM
 
-This project is meant to be deployed by connecting the GitHub repository in the Amplify console. AWS access keys are not required on a developer laptop.
+Primary host: **Vercel + Supabase Postgres**. AWS Amplify remains supported for a later move.
 
-PostgreSQL is the hosted database. SQLite stays local-only because Lambda filesystems are ephemeral. Relational CRM data, sequences, and suppression lists fit Postgres better than DynamoDB for this MVP.
+The Next.js app in `web/` is the hosted dashboard. The Python API stays in Vercel Functions under `/api`. The old vanilla dashboard in `src/lsgtm/static` is kept only as the local `lsgtm serve` fallback and for existing Python HTTP tests.
 
-## 1. Create the Amplify app
+## Vercel + Supabase
 
-1. Open the [Amplify console](https://console.aws.amazon.com/amplify/).
-2. Choose **Create new app** → **GitHub**.
-3. Authorize GitHub and select `rafeyy-sxk/LS-GTM`.
-4. Select branch `cursor/finish-lsgtm-mvp-8cce` for the first deploy, or the default branch after merge (`feat/initial-lsgtm-publication`).
-5. Amplify should detect `amplify.yml`. Keep the default app name or set `LS-GTM`.
-6. Enable **fullstack** / Gen 2 backend builds if the console asks. The backend phase runs `npx ampx pipeline-deploy`.
+### 1. Create Supabase
 
-## 2. Provision PostgreSQL
-
-Create an RDS or Aurora PostgreSQL database that Lambda can reach.
-
-- Prefer Aurora Serverless v2 in the same VPC as the Lambda functions if you lock the database down.
-- For a first private deploy, a publicly reachable RDS instance with `sslmode=require` and a strong password is acceptable if you restrict the security group as tightly as you can.
-- Create database `lsgtm`.
-
-Set:
+1. Create a Supabase project.
+2. Enable Email auth.
+3. Create the owner user.
+4. Copy the **transaction pooler** connection string (port `6543`), not the direct `5432` URL.
+5. Add `sslmode=require` if it is missing.
 
 ```text
-DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/lsgtm?sslmode=require
+DATABASE_URL=postgresql://postgres.[PROJECT]:[PASSWORD]@aws-0-[REGION].pooler.supabase.com:6543/postgres?sslmode=require
 ```
 
-## 3. Required Amplify environment variables
+The API disables prepared statements so PgBouncer transaction mode works.
 
-Add these in **App settings → Environment variables** (and mark secrets as secrets):
+### 2. Run migrations
 
-| Name | Required | Purpose |
-| --- | --- | --- |
-| `DATABASE_URL` | yes | PostgreSQL URL for Lambda |
-| `WEBHOOK_SECRET` | yes | Authenticates `POST /api/webhooks/reply` |
-| `AWS_REGION` | yes | Usually `us-east-1` |
-| `DAILY_API_BUDGET_USD` | no | Default `5.00` |
-| `REAUDIT_COOLDOWN_DAYS` | no | Default `75` |
-| `MAX_BOUNCE_RATE` | no | Default `0.03` |
-| `GMAIL_ADDRESS` | for live mail | Owner Gmail address |
-| `GMAIL_APP_PASSWORD` | for live mail | Google app password, never commit |
-| `LSGTM_ALLOW_REAL_SEND` | no | Keep `0` until you are ready to send real mail |
-| `OUTREACH_PHYSICAL_ADDRESS` | for live mail | CAN-SPAM physical address |
-| `OUTREACH_FROM_NAME` | no | Default `Abdul Rafey` |
-| `PUBLIC_BASE_URL` | for live mail | Amplify site URL, used in unsubscribe links |
-| `UPWORK_CLIENT_ID` | optional | Official Upwork OAuth |
-| `UPWORK_CLIENT_SECRET` | optional | Official Upwork OAuth |
-| `UPWORK_REDIRECT_URI` | optional | `https://<api-or-site>/api/integrations/upwork/callback` |
-| `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` | optional | LLM audit and drafting |
-| `GEMINI_MODEL` / `GROQ_MODEL` / `OPENROUTER_MODEL` | optional | Model names for the AI router |
-| `EMAIL_VERIFIER_URL` | optional | Pluggable email verifier |
-| `EMAIL_VERIFIER_API_KEY` | optional | Verifier credential |
-| `REDDIT_USER_AGENT` | optional | Descriptive Reddit API user agent |
-
-Cognito IDs are created by the Amplify backend and written into `amplify_outputs.json`. The frontend build script copies them into `config.js`.
-
-## 4. Cognito users
-
-After the first successful backend deploy:
-
-1. Open the Cognito user pool created by Amplify.
-2. Create a user for the owner with a verified email.
-3. Enable `USER_PASSWORD_AUTH` on the app client if the console left it off. The sign-in page uses that flow.
-4. Open the Amplify site `/login` and sign in.
-
-Every CRM API route except `/api/health`, the reply webhook, and unsubscribe links requires the Cognito JWT. `owner_id` is taken from the token `sub` claim.
-
-## 5. Reply webhook
-
-Point any external reply forwarder at:
-
-```text
-POST https://<http-api-id>.execute-api.<region>.amazonaws.com/api/webhooks/reply
-Header: X-LSGTM-Webhook-Secret: <WEBHOOK_SECRET>
+```bash
+PYTHONPATH=src python3 -m lsgtm init --db "$DATABASE_URL"
 ```
 
-or send `X-LSGTM-Signature: sha256=<hmac of the raw body>`.
+`init` is idempotent.
 
-## 6. Gmail
+### 3. Create the Vercel project
 
-1. Turn on 2-Step Verification for the Gmail account.
-2. Create an app password.
-3. Store `GMAIL_ADDRESS` and `GMAIL_APP_PASSWORD` in Amplify secrets.
-4. Leave `LSGTM_ALLOW_REAL_SEND=0` until you have reviewed drafts and set `OUTREACH_PHYSICAL_ADDRESS`.
-5. Gmail is the first provider. The send path is isolated in `lsgtm.outreach` so a later domain/SMTP provider can replace it.
+1. Import `rafeyy-sxk/LS-GTM`.
+2. Use branch `cursor/finish-lsgtm-mvp-8cce` or the default branch after merge.
+3. Leave the root as the repository root so both `web/` and `api/index.py` deploy.
+4. `vercel.json` installs Python + Next dependencies and builds `web/`.
 
-## 7. Schedulers
+### 4. Vercel environment variables
 
-The Amplify backend creates:
+Required:
 
-- hourly EventBridge rule → discovery, enrichment, send queue, reply poll
-- daily EventBridge rule → domain health and budget check
+| Name | Purpose |
+| --- | --- |
+| `DATABASE_URL` | Supabase pooler URL |
+| `AUTH_PROVIDER` | `supabase` |
+| `SUPABASE_URL` | `https://<project>.supabase.co` |
+| `SUPABASE_ANON_KEY` | Public anon key |
+| `NEXT_PUBLIC_SUPABASE_URL` | Same as `SUPABASE_URL` |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Same as anon key |
+| `SUPABASE_JWT_SECRET` | JWT secret, or omit and verify via JWKS |
+| `WEBHOOK_SECRET` | Reply webhook auth |
+| `CRON_SECRET` | Vercel Cron bearer token |
+| `LSGTM_HOSTED` | `1` |
 
-## 8. Build notes
+Optional / later:
 
-`amplify.yml`:
+| Name | Purpose |
+| --- | --- |
+| `GMAIL_ADDRESS` | Gmail sender |
+| `GMAIL_APP_PASSWORD` | Gmail app password |
+| `LSGTM_ALLOW_REAL_SEND` | Keep `0` until ready |
+| `OUTREACH_PHYSICAL_ADDRESS` | CAN-SPAM address |
+| `OUTREACH_FROM_NAME` | Default `Abdul Rafey` |
+| `PUBLIC_BASE_URL` | Vercel site URL |
+| `UPWORK_CLIENT_ID` / `UPWORK_CLIENT_SECRET` / `UPWORK_REDIRECT_URI` | Upwork OAuth |
+| `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` | AI providers |
+| `DAILY_API_BUDGET_USD` | Default `5.00` |
+| `REDDIT_USER_AGENT` | Reddit JSON user agent |
 
-- installs Node backend dependencies
-- packages Python Lambda code into `lambda_dist/`
-- runs `npx ampx pipeline-deploy --branch $AWS_BRANCH --app-id $AWS_APP_ID`
-- writes hosted `config.js`
-- publishes `src/lsgtm/static`
+Hosted requests without a valid Supabase JWT are rejected. Cron routes require `Authorization: Bearer $CRON_SECRET`.
 
-If the first backend build fails because `lambda_dist` is missing, confirm the backend phase ran `pip install ... -t lambda_dist`.
+### 5. Cron and Hobby limits
 
-## 9. What you should see
+Hobby cron jobs can run **once per day** only. The checked-in schedules are daily so a Hobby deploy succeeds:
 
-- Amplify hosting URL for the dashboard
-- HTTP API URL in `amplify_outputs.json` / stack outputs
-- Cognito sign-in on `/login`
-- Draft-only outreach until you change controls and approve each send
+- `07:00` `/api/cron/hourly` discovery/audit
+- `12:00` `/api/cron/send`
+- `16:00` `/api/cron/replies`
+- `06:15` `/api/cron/daily` domain health
+
+On Pro, change those expressions to hourly, for example `0 * * * *`. Until then, run `lsgtm worker` locally or upgrade the Vercel plan.
+
+### 6. Sign in
+
+Open `/login` and sign in with the Supabase user. The browser stores the access token and sends it as `Authorization: Bearer`.
+
+## Later: Amplify
+
+Keep `amplify/` and `amplify.yml`. When moving:
+
+1. Set `AUTH_PROVIDER=cognito`.
+2. Point `DATABASE_URL` at RDS/Aurora.
+3. Follow the Amplify console Git deploy already defined in `amplify.yml`.
+4. Cognito JWT `sub` remains the `owner_id`.
+
+## Local
+
+```bash
+PYTHONPATH=src python3 -m lsgtm serve --seed-demo
+cd web && npm run dev
+```
+
+Local Python stays on `127.0.0.1:8765`. Next proxies `/api` there.

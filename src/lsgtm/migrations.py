@@ -198,7 +198,7 @@ CREATE TABLE IF NOT EXISTS niche_keywords (
 CREATE TABLE IF NOT EXISTS buying_signals (
     id INTEGER PRIMARY KEY,
     source TEXT NOT NULL
-        CHECK (source IN ('hackernews', 'reddit', 'x', 'upwork', 'linkedin', 'web', 'csv')),
+        CHECK (source IN ('hackernews', 'reddit', 'x', 'upwork', 'linkedin', 'web', 'csv', 'remoteok', 'wwr')),
     external_id TEXT NOT NULL,
     title TEXT NOT NULL,
     body TEXT NOT NULL DEFAULT '',
@@ -307,6 +307,46 @@ CREATE TABLE IF NOT EXISTS unsubscribe_tokens (
 CREATE INDEX IF NOT EXISTS idx_send_queue_status ON send_queue(status);
 CREATE INDEX IF NOT EXISTS idx_send_queue_lead_id ON send_queue(lead_id);
 CREATE INDEX IF NOT EXISTS idx_enrichment_lead_id ON enrichment_results(lead_id);
+CREATE TABLE IF NOT EXISTS secret_store (
+    ref TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS service_profiles (
+    service_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    keywords_json TEXT NOT NULL DEFAULT '[]',
+    pain_json TEXT NOT NULL DEFAULT '[]',
+    negative_json TEXT NOT NULL DEFAULT '[]',
+    budget_json TEXT NOT NULL DEFAULT '[]',
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS site_audits (
+    id INTEGER PRIMARY KEY,
+    lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    url TEXT NOT NULL,
+    score INTEGER NOT NULL DEFAULT 0,
+    result_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS linkedin_tasks (
+    id INTEGER PRIMARY KEY,
+    lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    profile_url TEXT NOT NULL DEFAULT '',
+    connection_note TEXT NOT NULL DEFAULT '',
+    dm_text TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'todo',
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS call_tasks (
+    id INTEGER PRIMARY KEY,
+    lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    phone TEXT NOT NULL DEFAULT '',
+    script TEXT NOT NULL DEFAULT '',
+    outcome TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'todo',
+    updated_at TEXT NOT NULL
+);
 """
 
 POSTGRES_SCHEMA = """
@@ -504,7 +544,7 @@ CREATE TABLE IF NOT EXISTS niche_keywords (
 CREATE TABLE IF NOT EXISTS buying_signals (
     id BIGSERIAL PRIMARY KEY,
     source TEXT NOT NULL
-        CHECK (source IN ('hackernews', 'reddit', 'x', 'upwork', 'linkedin', 'web', 'csv')),
+        CHECK (source IN ('hackernews', 'reddit', 'x', 'upwork', 'linkedin', 'web', 'csv', 'remoteok', 'wwr')),
     external_id TEXT NOT NULL,
     title TEXT NOT NULL,
     body TEXT NOT NULL DEFAULT '',
@@ -631,6 +671,46 @@ ALTER TABLE buying_signals ADD COLUMN IF NOT EXISTS owner_id TEXT;
 ALTER TABLE sequence_steps ADD COLUMN IF NOT EXISTS draft_id BIGINT;
 ALTER TABLE sequence_steps ADD COLUMN IF NOT EXISTS subject TEXT NOT NULL DEFAULT '';
 ALTER TABLE sequence_steps ADD COLUMN IF NOT EXISTS body TEXT NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS secret_store (
+    ref TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS service_profiles (
+    service_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    keywords_json TEXT NOT NULL DEFAULT '[]',
+    pain_json TEXT NOT NULL DEFAULT '[]',
+    negative_json TEXT NOT NULL DEFAULT '[]',
+    budget_json TEXT NOT NULL DEFAULT '[]',
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS site_audits (
+    id BIGSERIAL PRIMARY KEY,
+    lead_id BIGINT NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    url TEXT NOT NULL,
+    score INTEGER NOT NULL DEFAULT 0,
+    result_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS linkedin_tasks (
+    id BIGSERIAL PRIMARY KEY,
+    lead_id BIGINT NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    profile_url TEXT NOT NULL DEFAULT '',
+    connection_note TEXT NOT NULL DEFAULT '',
+    dm_text TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'todo',
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS call_tasks (
+    id BIGSERIAL PRIMARY KEY,
+    lead_id BIGINT NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    phone TEXT NOT NULL DEFAULT '',
+    script TEXT NOT NULL DEFAULT '',
+    outcome TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'todo',
+    updated_at TEXT NOT NULL
+);
 """
 
 
@@ -716,14 +796,14 @@ def _rebuild_buying_signals_if_needed(connection: Any) -> None:
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'buying_signals'"
     ).fetchone()
     sql = str(row["sql"] if row is not None and "sql" in row else (row[0] if row else ""))
-    if "'csv'" in sql:
+    if "'csv'" in sql and "'remoteok'" in sql:
         return
     connection.execute("ALTER TABLE buying_signals RENAME TO buying_signals_legacy")
     connection.execute(
         """CREATE TABLE buying_signals (
             id INTEGER PRIMARY KEY,
             source TEXT NOT NULL
-                CHECK (source IN ('hackernews', 'reddit', 'x', 'upwork', 'linkedin', 'web', 'csv')),
+                CHECK (source IN ('hackernews', 'reddit', 'x', 'upwork', 'linkedin', 'web', 'csv', 'remoteok', 'wwr')),
             external_id TEXT NOT NULL,
             title TEXT NOT NULL,
             body TEXT NOT NULL DEFAULT '',
@@ -767,6 +847,37 @@ def _rebuild_buying_signals_if_needed(connection: Any) -> None:
     connection.execute(
         "CREATE INDEX IF NOT EXISTS idx_buying_signals_score ON buying_signals(confidence_score DESC)"
     )
+
+
+def migrate_postgres_schema(connection: Any) -> None:
+    """Idempotent Postgres follow-up migrations. Safe to run on every init."""
+    statements = (
+        "ALTER TABLE companies ADD COLUMN IF NOT EXISTS owner_id TEXT",
+        "ALTER TABLE companies ADD COLUMN IF NOT EXISTS next_eligible_at TEXT",
+        "ALTER TABLE leads ADD COLUMN IF NOT EXISTS owner_id TEXT",
+        "ALTER TABLE leads ADD COLUMN IF NOT EXISTS next_eligible_at TEXT",
+        "ALTER TABLE leads ADD COLUMN IF NOT EXISTS sequence_status TEXT NOT NULL DEFAULT 'idle'",
+        "ALTER TABLE leads ADD COLUMN IF NOT EXISTS last_reply_class TEXT",
+        "ALTER TABLE leads ADD COLUMN IF NOT EXISTS last_replied_at TEXT",
+        "ALTER TABLE evidence ADD COLUMN IF NOT EXISTS owner_id TEXT",
+        "ALTER TABLE activities ADD COLUMN IF NOT EXISTS owner_id TEXT",
+        "ALTER TABLE drafts ADD COLUMN IF NOT EXISTS owner_id TEXT",
+        "ALTER TABLE buying_signals ADD COLUMN IF NOT EXISTS intent_label TEXT NOT NULL DEFAULT 'unknown'",
+        "ALTER TABLE buying_signals ADD COLUMN IF NOT EXISTS reject_reason TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE buying_signals ADD COLUMN IF NOT EXISTS published_at TEXT",
+        "ALTER TABLE buying_signals ADD COLUMN IF NOT EXISTS converted_lead_id BIGINT",
+        "ALTER TABLE buying_signals ADD COLUMN IF NOT EXISTS owner_id TEXT",
+        "ALTER TABLE sequence_steps ADD COLUMN IF NOT EXISTS draft_id BIGINT",
+        "ALTER TABLE sequence_steps ADD COLUMN IF NOT EXISTS subject TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE sequence_steps ADD COLUMN IF NOT EXISTS body TEXT NOT NULL DEFAULT ''",
+        """CREATE TABLE IF NOT EXISTS secret_store (
+            ref TEXT PRIMARY KEY,
+            value TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )""",
+    )
+    for statement in statements:
+        connection.execute(statement)
 
 
 migrate_sqlite_owners = migrate_sqlite_schema

@@ -378,7 +378,8 @@ def dashboard_summary(db_path: str | Path, owner_id: str = "") -> dict[str, obje
             "SELECT COUNT(*) FROM suppression_list"
         ).fetchone()[0]
         active_alerts = connection.execute(
-            "SELECT COUNT(*) FROM system_alerts WHERE acknowledged = 0"
+            "SELECT COUNT(*) FROM system_alerts WHERE acknowledged = ?",
+            (False,),
         ).fetchone()[0]
     return {
         "lead_count": lead_count,

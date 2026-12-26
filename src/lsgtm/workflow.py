@@ -98,17 +98,21 @@ def create_outreach_draft(
         raise ValueError("Add at least one verified evidence item before drafting.")
     evidence = verified[0]
     greeting_name = str(lead["contact_name"]).split()[0]
+    template = (
+        f"Hi {greeting_name},\n\n"
+        f"I noticed: {evidence['claim']}.\n"
+        f"Source: {evidence['source_url']} (observed {evidence['observed_at']}).\n\n"
+        f"I help teams with {lead['service_interest']}. If improving this is relevant, "
+        "would a short conversation be useful?\n\n"
+        "Best,\nAbdul"
+    )
     if ollama_model:
-        body = generate_ollama_draft(lead, verified, channel, ollama_model)
+        try:
+            body = generate_ollama_draft(lead, verified, channel, ollama_model)
+        except (ValueError, OSError, TimeoutError):
+            body = template
     else:
-        body = (
-            f"Hi {greeting_name},\n\n"
-            f"I noticed: {evidence['claim']}.\n"
-            f"Source: {evidence['source_url']} (observed {evidence['observed_at']}).\n\n"
-            f"I help teams with {lead['service_interest']}. If improving this is relevant, "
-            "would a short conversation be useful?\n\n"
-            "Best,\nAbdul"
-        )
+        body = template
     with database(db_path) as connection:
         current_lead = connection.execute(
             "SELECT qualification, stage, do_not_contact FROM leads WHERE id = ?",
@@ -124,8 +128,8 @@ def create_outreach_draft(
         ):
             raise ValueError("Qualify this lead before creating an outreach draft.")
         if connection.execute(
-            "SELECT 1 FROM evidence WHERE lead_id = ? AND verified = 1 LIMIT 1",
-            (lead_id,),
+            "SELECT 1 FROM evidence WHERE lead_id = ? AND verified = ? LIMIT 1",
+            (lead_id, True),
         ).fetchone() is None:
             raise ValueError("Add at least one verified evidence item before drafting.")
         cursor = connection.execute(
@@ -172,7 +176,7 @@ def review_draft(
                 WHERE leads.id = drafts.lead_id
                   AND leads.qualification = 'qualified'
                   AND leads.stage IN ('qualified', 'proposal')
-                  AND leads.do_not_contact = 0
+                  AND leads.do_not_contact = ?
             )"""
             if decision == "approved"
             else ""
@@ -181,7 +185,7 @@ def review_draft(
             f"""UPDATE drafts
                 SET status = ?, review_note = ?, reviewed_at = ?
                 WHERE id = ? AND status = 'pending_review' {eligibility_clause}""",
-            (decision, note.strip(), now(), draft_id),
+            (decision, note.strip(), now(), draft_id, False) if decision == "approved" else (decision, note.strip(), now(), draft_id),
         )
         if updated.rowcount != 1:
             raise ValueError("Draft is no longer pending review or the lead is no longer eligible.")
