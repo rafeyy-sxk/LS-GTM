@@ -12,14 +12,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-const CHIPS = ["Proof on every claim", "80+ win score only", "Zero-AI core", "Demand Radar"];
-const SAMPLE_SIGNALS = [
-  "Sample · n8n workflow failed without an error",
-  "Sample · Twilio call drops after the greeting",
-  "Sample · Need someone who knows LangGraph",
-  "Sample · Voice latency above the support SLA",
-];
-
 export default function LoginPage() {
   const { theme, setTheme } = useTheme();
   const [message, setMessage] = useState("");
@@ -77,8 +69,8 @@ export default function LoginPage() {
       </div>
       <header className="relative z-10 flex items-center justify-between px-5 py-5 md:px-10">
         <div className="flex items-center gap-3">
-          <div className="logo-mark">LG</div>
-          <div className="font-display text-xl text-white drop-shadow">LS-GTM</div>
+          <img src="/brand/lsgtm-icon-192.png" alt="" width={40} height={40} className="h-10 w-10 rounded-xl shadow-lg" />
+          <div className="font-display text-xl font-bold text-white drop-shadow">LS GTM</div>
         </div>
         <Button variant="outline" size="icon" aria-label="Toggle dark mode" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
           {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
@@ -88,20 +80,6 @@ export default function LoginPage() {
         <motion.section className="min-w-0" initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ type: "spring", stiffness: 120, damping: 16 }}>
           <p className="text-xs font-semibold uppercase tracking-[0.22em] text-white/80">Buyer intelligence</p>
           <h1 className="login-title mt-4 max-w-full text-white drop-shadow-lg">Find clients who already need you.</h1>
-          <p className="mt-4 max-w-lg text-base text-white md:text-lg">Evidence-backed buyer signals, core-issue dossiers, and proof-first outreach.</p>
-          <div className="mt-6 flex flex-wrap gap-2">
-            {CHIPS.map((chip) => (
-              <span key={chip} className="rounded-full border border-white/30 bg-white/15 px-3 py-1 text-xs text-white backdrop-blur">{chip}</span>
-            ))}
-          </div>
-          <div className="mt-8 overflow-hidden rounded-2xl border border-white/20 bg-black/20 py-3 text-white backdrop-blur">
-            <div className="px-4 text-[11px] uppercase tracking-[0.18em] text-white/70">Sample signal ticker</div>
-            <div className="mt-2 overflow-hidden">
-              <div className="marquee px-4 text-sm">
-                {[...SAMPLE_SIGNALS, ...SAMPLE_SIGNALS].map((item, index) => <span key={`${item}-${index}`}>{item}</span>)}
-              </div>
-            </div>
-          </div>
         </motion.section>
         <motion.form
           onSubmit={onSubmit}

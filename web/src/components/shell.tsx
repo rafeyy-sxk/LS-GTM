@@ -126,9 +126,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <Sidebar collapsible="icon" variant="inset">
         <SidebarHeader>
           <Link href="/overview" className="flex items-center gap-3 px-2 py-1">
-            <div className="logo-mark">LG</div>
+            <img src="/brand/lsgtm-icon-192.png" alt="" width={36} height={36} className="h-9 w-9 shrink-0 rounded-xl" />
             <div className="group-data-[collapsible=icon]:hidden">
-              <div className="font-display text-lg">LS-GTM</div>
+              <div className="font-display text-lg">LS GTM</div>
               <div className="text-xs text-muted-foreground">Find clients who need you</div>
             </div>
           </Link>

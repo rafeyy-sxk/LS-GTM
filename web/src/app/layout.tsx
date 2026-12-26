@@ -9,7 +9,7 @@ const geistMono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono"
 const calSans = localFont({ src: "../fonts/CalSans-Regular.ttf", variable: "--font-cal", display: "swap" });
 
 export const metadata: Metadata = {
-  title: "LS-GTM",
+  title: "LS GTM",
   description: "Evidence-backed buyer signals, core-issue dossiers, and proof-first outreach.",
 };
 
