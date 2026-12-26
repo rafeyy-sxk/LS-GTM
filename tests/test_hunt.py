@@ -11,8 +11,8 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from lsgtm.auth import encode_hs256
-from lsgtm.db import initialize_database
-from lsgtm.hunt import hunt_status, run_hunt_until_done, start_hunt, step_hunt
+from lsgtm.db import database, initialize_database
+from lsgtm.hunt import ensure_hunt_tables, hunt_status, run_hunt_until_done, start_hunt, step_hunt
 from lsgtm.web import create_dashboard_server
 
 
@@ -38,6 +38,51 @@ class HuntTests(unittest.TestCase):
     def test_step_requires_a_started_hunt(self) -> None:
         with self.assertRaises(ValueError):
             step_hunt(self.db, live=False)
+
+    def test_fixture_hunt_works_with_ai_unset(self) -> None:
+        for key in ("OLLAMA_MODEL", "GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY"):
+            os.environ.pop(key, None)
+        finished = run_hunt_until_done(self.db, live=False)
+        self.assertEqual(finished["run"]["status"], "complete")
+        self.assertGreaterEqual(len(finished["qualified"]), 1)
+
+
+class HuntTableConcurrencyTests(unittest.TestCase):
+    def test_concurrent_ensure_hunt_tables(self) -> None:
+        url = os.environ.get("LSGTM_SMOKE_DATABASE_URL", "").strip()
+        temp: tempfile.TemporaryDirectory[str] | None = None
+        if url:
+            target: object = url
+            initialize_database(url)
+            with database(url) as connection:
+                connection.execute("DROP TABLE IF EXISTS hunt_steps")
+                connection.execute("DROP TABLE IF EXISTS hunt_runs")
+                connection.execute("DROP TABLE IF EXISTS hunt_settings")
+        else:
+            temp = tempfile.TemporaryDirectory()
+            target = Path(temp.name) / "hunt-tables.sqlite3"
+            initialize_database(target)  # type: ignore[arg-type]
+
+        errors: list[BaseException] = []
+
+        def worker() -> None:
+            try:
+                ensure_hunt_tables(target)  # type: ignore[arg-type]
+            except BaseException as error:
+                errors.append(error)
+
+        try:
+            threads = [threading.Thread(target=worker) for _ in range(8)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            self.assertEqual(errors, [])
+            status = hunt_status(target)  # type: ignore[arg-type]
+            self.assertIn("settings", status)
+        finally:
+            if temp is not None:
+                temp.cleanup()
 
 
 class HostedHuntAuthTests(unittest.TestCase):

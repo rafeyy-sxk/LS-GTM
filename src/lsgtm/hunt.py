@@ -133,16 +133,18 @@ def ensure_hunt_tables(db_target: DatabaseTarget) -> None:
         )""",
     ]
     with database(db_target) as connection:
+        if _is_postgres(db_target):
+            # CREATE TABLE IF NOT EXISTS is not concurrency-safe on Postgres.
+            connection.execute("SELECT pg_advisory_xact_lock(?)", (87231401,))
         for statement in statements:
             connection.execute(statement)
-        row = connection.execute("SELECT id FROM hunt_settings WHERE id = 1").fetchone()
-        if row is None:
-            connection.execute(
-                """INSERT INTO hunt_settings (
-                       id, onboarded, niches_json, sources_json, work_modes_json, geography, preset_id, updated_at
-                   ) VALUES (1, 0, '[]', '[]', '[]', '', '', ?)""",
-                (_iso(),),
-            )
+        connection.execute(
+            """INSERT INTO hunt_settings (
+                   id, onboarded, niches_json, sources_json, work_modes_json, geography, preset_id, updated_at
+               ) VALUES (1, 0, '[]', '[]', '[]', '', '', ?)
+               ON CONFLICT(id) DO NOTHING""",
+            (_iso(),),
+        )
 
 
 def _loads(value: object, fallback):

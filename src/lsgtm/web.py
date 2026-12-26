@@ -132,8 +132,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
             "default-src 'self'; style-src 'self'; script-src 'self'; "
             "connect-src 'self' https://*.supabase.co; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'",
         )
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
 
     def _json(self, status: int, payload: object) -> None:
         body = json.dumps(payload, ensure_ascii=True, default=str).encode("utf-8")
@@ -690,6 +693,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._error(status, str(error))
         except (sqlite3.Error, DatabaseError):
             self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "The local database operation failed.")
+        except (BrokenPipeError, ConnectionResetError):
+            return
         except OSError:
             self._error(HTTPStatus.BAD_REQUEST, "The local model service could not be reached.")
 
