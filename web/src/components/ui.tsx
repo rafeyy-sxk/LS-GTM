@@ -16,12 +16,12 @@ export function Card({ className, children }: { className?: string; children: Re
 
 export function Pill({ children, tone = "slate" }: { children: React.ReactNode; tone?: "slate" | "green" | "amber" | "red" }) {
   const tones = {
-    slate: "bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-100",
-    green: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-100",
-    amber: "bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-100",
-    red: "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-100",
+    slate: "text-zinc-500",
+    green: "text-zinc-700 dark:text-zinc-200",
+    amber: "text-zinc-700 dark:text-zinc-200",
+    red: "text-rose-600",
   };
-  return <span className={cn("inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold", tones[tone])}>{children}</span>;
+  return <span className={cn("inline-flex text-xs font-medium tabular-nums", tones[tone])}>{children}</span>;
 }
 
 export function Skeleton({ className }: { className?: string }) {

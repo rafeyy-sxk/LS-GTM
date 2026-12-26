@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Card, cnButton } from "@/components/ui";
+import { BrandLogo, EmptyState } from "@/components/brand-assets";
+import { Card, PageHeader, cnButton } from "@/components/ui";
 import { api } from "@/lib/api";
 
 type CallTask = { id: number; lead_id: number; phone: string; script: string; outcome: string; status: string };
@@ -17,17 +18,18 @@ export default function CallsPage() {
   }, []);
   return (
     <div>
-      <div className="mb-4 flex items-center justify-between">
-        <h1 className="page-title">Call list</h1>
-        <button className={cnButton("primary")} type="button" onClick={async () => { await api("/api/calls/build", { method: "POST", body: "{}" }); await refresh(); }}>
-          Build today’s list
-        </button>
-      </div>
+      <PageHeader
+        title="Call list"
+        description="Manual calls from public contact details only."
+        icon="phone"
+        actions={<button className={cnButton("primary")} type="button" onClick={async () => { await api("/api/calls/build", { method: "POST", body: "{}" }); await refresh(); }}>Build today’s list</button>}
+      />
+      <div className="mb-4 flex items-center gap-2 text-sm"><BrandLogo source="twilio" size={22} /> Twilio</div>
       <div className="grid gap-3">
-        {tasks.length === 0 && <Card>No call tasks yet. Build the list from public contact details only.</Card>}
+        {tasks.length === 0 && <EmptyState icon="phone" title="No call tasks yet" detail="Build the list from public contact details only." />}
         {tasks.map((task) => (
           <Card key={task.id}>
-            <div className="font-medium">{task.phone || "No public phone found"}</div>
+            <div className="flex items-center gap-2 font-medium"><BrandLogo source="twilio" size={18} />{task.phone || "No public phone found"}</div>
             <p className="mt-2 text-sm">{task.script}</p>
             <div className="mt-3 flex flex-wrap gap-2">
               {["no_answer", "callback", "interested", "not_interested"].map((outcome) => (

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { BrandLogo } from "@/components/brand-assets";
 import { Card, PageHeader, Pill, cnButton } from "@/components/ui";
 import { api } from "@/lib/api";
 
@@ -31,15 +32,19 @@ export default function CommunitiesPage() {
       <PageHeader
         title="Communities"
         description="Public sources only. Switch off low-yield communities."
+        icon="people"
         actions={<button className={cnButton("primary")} type="button" onClick={async () => { await api("/api/communities/run", { method: "POST", body: "{}" }); await refresh(); }}>Run enabled sources</button>}
       />
       <div className="grid gap-3">
         {rows.map((row) => (
           <Card key={row.community_id}>
             <div className="flex items-center justify-between gap-3">
-              <div>
-                <div className="font-medium">{row.name}</div>
-                <div className="text-sm text-muted-foreground">{row.adapter} · {row.url}</div>
+              <div className="flex items-center gap-3">
+                <BrandLogo source={row.community_id} size={28} />
+                <div>
+                  <div className="font-medium">{row.name}</div>
+                  <div className="text-sm text-muted-foreground">{row.adapter} · {row.url}</div>
+                </div>
               </div>
               <Pill tone={row.enabled ? "green" : "slate"}>{row.enabled ? "on" : "off"}</Pill>
             </div>

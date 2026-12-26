@@ -3,13 +3,15 @@
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { EmptyState, Icon3D, SourceChip } from "@/components/brand-assets";
+import { sourceFromUrl } from "@/lib/brand";
 import { Card, Pill, cnButton } from "@/components/ui";
 import { api } from "@/lib/api";
 
 type Evidence = { claim: string; category: string; source_url: string; snippet: string; method: string; confidence: number; fetched_at?: string };
 type Dossier = {
   lead: { id: number; company_name: string; company_domain?: string; contact_name: string; email?: string };
-  signal: { role_title: string; source_url: string; snippet: string; compensation: string; posted_at: string; remote_status: string; signal_type?: string } | null;
+  signal: { role_title: string; source_url: string; snippet: string; compensation: string; posted_at: string; remote_status: string; signal_type?: string; source?: string } | null;
   snapshot?: { company?: string; domain?: string; stack?: string[]; roles?: string[] };
   people: { name: string; role: string; linkedin_url: string; source_url: string }[];
   evidence: Evidence[];
@@ -57,7 +59,10 @@ export default function DossierPage() {
           <p className="text-sm text-muted-foreground">{data.lead.contact_name} · {data.lead.email || "No verified email yet"}</p>
         </div>
         <div className="flex items-center gap-3">
-          <div className="grid h-16 w-16 place-items-center rounded-full bg-gradient-to-br from-pink-500 via-orange-400 to-violet-500 font-display text-xl text-white">{score}</div>
+          <div className="flex items-center gap-2">
+            <Icon3D name="target" size={48} />
+            <div className="text-3xl font-medium tabular-nums">{score}</div>
+          </div>
           <button className={cnButton("quiet")} type="button" onClick={() => window.print()}>Print brief</button>
         </div>
       </div>
@@ -75,11 +80,17 @@ export default function DossierPage() {
         ))}
       </div>
       {tab === "Signal" && (
-        <Card>
-          <Pill tone="amber">{data.signal?.signal_type || "signal"}</Pill>
+        <Card className="group">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Pill tone="amber">{data.signal?.signal_type || "signal"}</Pill>
+              <SourceChip source={data.signal?.source || sourceFromUrl(data.signal?.source_url)} />
+            </div>
+            <Icon3D name="radar" size={48} />
+          </div>
           <h2 className="mt-3 text-xl font-semibold">{data.signal?.role_title || "No public signal stored"}</h2>
           <p className="mt-2 text-sm">{data.signal?.snippet}</p>
-          {data.signal?.source_url && <a className="mt-3 inline-block text-sm text-fuchsia-600 underline" href={data.signal.source_url}>Open source</a>}
+          {data.signal?.source_url && <a className="mt-3 inline-block text-sm text-[#7C5CFF]" href={data.signal.source_url}>Open source</a>}
         </Card>
       )}
       {tab === "Company" && (
@@ -97,30 +108,32 @@ export default function DossierPage() {
             <Card key={person.name}>
               <div className="font-medium">{person.name}</div>
               <div className="text-sm text-muted-foreground">{person.role}</div>
-              {person.linkedin_url && <a className="text-sm text-fuchsia-600 underline" href={person.linkedin_url}>LinkedIn URL</a>}
+              {person.linkedin_url && <a className="text-sm text-[#7C5CFF]" href={person.linkedin_url}>LinkedIn URL</a>}
             </Card>
           ))}
         </div>
       )}
       {tab === "Issues & Proof" && (
         <div className="grid gap-3">
-          {data.evidence.length === 0 && <Card>No sourced proof stored yet.</Card>}
+          {data.evidence.length === 0 && <EmptyState icon="magnifier" title="No sourced proof stored yet" />}
           {data.evidence.map((item, index) => (
-            <Card key={`${item.source_url}-${index}`} className="hover-lift">
+            <Card key={`${item.source_url}-${index}`} className="hover-lift group">
               <div className="flex items-center gap-2 text-xs uppercase tracking-wide text-muted-foreground">
+                {index === 0 && <Icon3D name="magnifier" size={36} />}
                 {hostOf(item.source_url) && <img src={`https://www.google.com/s2/favicons?domain=${hostOf(item.source_url)}&sz=32`} alt="" className="h-4 w-4" />}
                 {item.category} · {item.confidence}
                 {item.fetched_at && <span>· {item.fetched_at.slice(0, 10)}</span>}
               </div>
               <div className="mt-2 font-medium">{item.claim}</div>
               <blockquote className="mt-2 border-l-2 border-orange-400 pl-3 text-sm text-muted-foreground">{item.snippet}</blockquote>
-              <a className="mt-2 inline-block text-sm text-fuchsia-600 underline" href={item.source_url}>Proof link</a>
+              <a className="mt-2 inline-block text-sm text-[#7C5CFF]" href={item.source_url}>Proof link</a>
             </Card>
           ))}
         </div>
       )}
       {tab === "Offer" && data.offer && (
-        <Card className="hover-lift border-beam">
+        <Card className="hover-lift border-beam group">
+          <div className="mb-3 flex items-center gap-2"><Icon3D name="money-bag" size={48} /><span className="font-medium">Offer</span></div>
           <p>{data.offer.issue}</p>
           <ul className="mt-3 list-disc pl-5 text-sm">{data.offer.plan.map((step) => <li key={step}>{step}</li>)}</ul>
           <p className="mt-3 text-sm">Benchmark: {data.offer.benchmark}</p>
@@ -129,7 +142,8 @@ export default function DossierPage() {
         </Card>
       )}
       {tab === "Call Brief" && (
-        <Card>
+        <Card className="group">
+          <div className="mb-3 flex items-center gap-2"><Icon3D name="handshake" size={48} /><span className="font-medium">Call brief</span></div>
           <button className={cnButton("primary")} type="button" onClick={async () => setBrief(await api<Brief>(`/api/leads/${params.id}/brief`))}>Load call brief</button>
           {brief && (
             <div className="mt-4 grid gap-3 text-sm">

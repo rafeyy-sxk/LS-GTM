@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { celebrate } from "@/lib/celebrate";
 import { Button } from "@/components/ui/button";
+import { BrandLogo } from "@/components/brand-assets";
 import { Card } from "@/components/ui";
 
 type Niche = { id: string; name: string };
@@ -66,9 +67,11 @@ export function HuntWizard() {
   }
 
   return (
-    <Card className="border-beam">
-      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-fuchsia-600">Start hunting</p>
-      <h2 className="font-display mt-2 text-3xl">Pick where to look, then run the hunt.</h2>
+    <Card>
+      <div>
+        <p className="text-xs text-zinc-500">Start hunting</p>
+        <h2 className="mt-1 text-2xl font-medium tracking-tight">Pick where to look, then run the hunt.</h2>
+      </div>
       <p className="mt-2 text-sm text-muted-foreground">Nothing fetches until you start. Choose niches, sources, work mode, and geography.</p>
       <div className="mt-4 grid gap-4 md:grid-cols-2">
         <div>
@@ -78,7 +81,7 @@ export function HuntWizard() {
               <button
                 key={niche.id}
                 type="button"
-                className={`rounded-full px-3 py-1 text-xs ${selectedNiches.includes(niche.id) ? "bg-fuchsia-600 text-white" : "bg-muted"}`}
+                className={`rounded-full border px-3 py-1 text-xs ${selectedNiches.includes(niche.id) ? "border-[#7C5CFF] text-[#7C5CFF]" : "border-zinc-200 text-zinc-600 dark:border-zinc-800"}`}
                 onClick={() => setSelectedNiches((current) => current.includes(niche.id) ? current.filter((id) => id !== niche.id) : [...current, niche.id])}
               >
                 {niche.name}
@@ -95,9 +98,10 @@ export function HuntWizard() {
                 <button
                   key={community.community_id}
                   type="button"
-                  className={`rounded-full px-3 py-1 text-xs ${selectedSources.includes(id) ? "bg-orange-500 text-white" : "bg-muted"}`}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${selectedSources.includes(id) ? "border-[#7C5CFF] text-[#7C5CFF]" : "border-zinc-200 text-zinc-600 dark:border-zinc-800"}`}
                   onClick={() => setSelectedSources((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id])}
                 >
+                  <BrandLogo source={community.community_id} size={14} />
                   {community.name}
                 </button>
               );
@@ -119,14 +123,14 @@ export function HuntWizard() {
           <option value="eu">Europe</option>
         </select>
       </div>
-      <Button className="shimmer-btn mt-5 h-12 px-6 text-base" onClick={runHunt} disabled={running}>
+      <Button className="mt-5 h-11 bg-[#7C5CFF] px-5 text-white hover:bg-[#6b4ef0]" onClick={runHunt} disabled={running}>
         {running ? "Running hunt…" : "Run hunt now"}
       </Button>
       {status?.steps?.length ? (
         <ul className="mt-4 grid gap-2 text-sm">
           {status.steps.map((step) => (
-            <li key={step.source_id} className="flex items-center justify-between rounded-xl bg-muted px-3 py-2">
-              <span>{step.label}</span>
+            <li key={step.source_id} className="flex items-center justify-between gap-3 rounded-xl bg-muted px-3 py-2">
+              <span className="flex items-center gap-2"><BrandLogo source={step.source_id} size={16} />{step.label}</span>
               <span className="text-muted-foreground">{step.status} · {step.signals_found} signals · {step.qualified} kept</span>
             </li>
           ))}

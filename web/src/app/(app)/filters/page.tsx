@@ -39,7 +39,7 @@ export default function FiltersPage() {
 
   return (
     <div>
-      <PageHeader title="Filters" description="Saved hunt presets. Work mode and geography stay filters, not hard gates." />
+      <PageHeader title="Filters" description="Saved hunt presets. Work mode and geography stay filters, not hard gates." icon="magnet" />
       <Card className="mb-4">
         <form className="grid gap-3 md:grid-cols-4" onSubmit={onSubmit}>
           <input name="name" required placeholder="Preset name" className="rounded-xl border border-border bg-card px-3 py-2 text-sm" />

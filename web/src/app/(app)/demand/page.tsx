@@ -25,7 +25,7 @@ export default function DemandPage() {
   }, []);
   return (
     <div>
-      <PageHeader title="Demand Radar" description="Niches ranked by live public signal volume, recency, and fit. Estimates only." />
+      <PageHeader title="Demand Radar" description="Niches ranked by live public signal volume, recency, and fit. Estimates only." icon="radar" />
       <Card className="mb-4">
         <div className="h-64">
           <ResponsiveContainer>
@@ -35,8 +35,8 @@ export default function DemandPage() {
               <YAxis />
               <Tooltip />
               <Bar dataKey="value" radius={[8, 8, 0, 0]}>
-                {rows.slice(0, 8).map((row, index) => (
-                  <Cell key={row.id} fill={["#f472b6", "#fb923c", "#a78bfa", "#38bdf8", "#34d399", "#f97316", "#e879f9", "#60a5fa"][index % 8]} />
+                {rows.slice(0, 8).map((row) => (
+                  <Cell key={row.id} fill="#7C5CFF" />
                 ))}
               </Bar>
             </BarChart>
@@ -45,7 +45,7 @@ export default function DemandPage() {
       </Card>
       <div className="grid gap-3">
         {rows.map((row) => (
-          <Card key={row.id}>
+          <Card key={row.id} className="group">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <div className="font-medium">{row.name}</div>
@@ -56,7 +56,7 @@ export default function DemandPage() {
             <p className="mt-2 text-sm">Signals {row.signal_volume} · 7d {row.growth_7d} · 30d {row.growth_30d} · kept share {row.quality}%</p>
             <ul className="mt-2 grid gap-1 text-sm">
               {(row.examples || []).map((example) => (
-                <li key={example.source_url}><a className="text-fuchsia-600 underline" href={example.source_url}>{example.title}</a></li>
+                <li key={example.source_url}><a className="text-[#7C5CFF]" href={example.source_url}>{example.title}</a></li>
               ))}
             </ul>
             <button

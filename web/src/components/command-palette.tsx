@@ -42,7 +42,7 @@ export function CommandPalette() {
           {ITEMS.map(([label, href]) => (
             <Command.Item
               key={href}
-              className="cursor-pointer rounded-lg px-3 py-2 text-sm aria-selected:bg-fuchsia-600 aria-selected:text-white"
+              className="cursor-pointer rounded-lg px-3 py-2 text-sm aria-selected:bg-zinc-100 aria-selected:text-foreground dark:aria-selected:bg-zinc-800"
               onSelect={() => {
                 router.push(href);
                 setOpen(false);

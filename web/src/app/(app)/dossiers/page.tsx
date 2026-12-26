@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Card } from "@/components/ui";
+import { EmptyState, SourceChip } from "@/components/brand-assets";
+import { Card, PageHeader } from "@/components/ui";
 import { api } from "@/lib/api";
 
-type Qualified = { id: number; company_name: string; company_domain?: string; score: number; service_interest: string };
+type Qualified = { id: number; company_name: string; company_domain?: string; score: number; service_interest: string; source?: string };
 
 export default function DossiersPage() {
   const [leads, setLeads] = useState<Qualified[]>([]);
@@ -14,10 +15,9 @@ export default function DossiersPage() {
   }, []);
   return (
     <div>
-      <h1 className="page-title">Dossiers</h1>
-      <p className="mt-2 text-sm text-muted-foreground">Proof-backed company records for qualified leads.</p>
-      <div className="mt-4 grid gap-3 md:grid-cols-2">
-        {leads.length === 0 && <Card>No dossiers yet. Qualified leads appear here with their evidence.</Card>}
+      <PageHeader title="Dossiers" description="Proof-backed company records for qualified leads." icon="folder" />
+      <div className="grid gap-3 md:grid-cols-2">
+        {leads.length === 0 && <EmptyState icon="folder" title="No dossiers yet" detail="Qualified leads appear here with their evidence." />}
         {leads.map((lead) => (
           <Link key={lead.id} href={`/dossier/${lead.id}`}>
             <Card className="hover-lift">
@@ -25,7 +25,10 @@ export default function DossiersPage() {
                 {lead.company_domain && <img src={`https://www.google.com/s2/favicons?domain=${lead.company_domain}&sz=64`} alt="" className="h-8 w-8 rounded-lg bg-white" />}
                 <div>
                   <div className="font-medium">{lead.company_name}</div>
-                  <div className="text-sm text-muted-foreground">{lead.service_interest} · score {lead.score}</div>
+                  <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                    <span>{lead.service_interest} · score {lead.score}</span>
+                    <SourceChip source={lead.source} />
+                  </div>
                 </div>
               </div>
             </Card>

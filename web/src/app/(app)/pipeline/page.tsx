@@ -61,7 +61,7 @@ export default function PipelinePage() {
 
   return (
     <div>
-      <PageHeader title="Pipeline board" description="Drag cards between stages. Illegal transitions stay blocked by the API." />
+      <PageHeader title="Pipeline board" description="Drag cards between stages. Illegal transitions stay blocked by the API." icon="briefcase" />
       <DndContext onDragEnd={onDragEnd}>
         <div className="grid gap-3 md:grid-cols-3 xl:grid-cols-6">
           {STAGES.map((stage, index) => (

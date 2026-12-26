@@ -13,7 +13,7 @@ export default function MotionsPage() {
   }, []);
   return (
     <div>
-      <PageHeader title="Motions" description="Approval-only playbooks. Nothing sends until you approve each step." />
+      <PageHeader title="Motions" description="Approval-only playbooks. Nothing sends until you approve each step." icon="lightning" />
       <div className="mt-4 grid gap-3">
         {motions.map((motion) => (
           <Card key={motion.motion_id} className="hover-lift">

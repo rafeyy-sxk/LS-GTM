@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Card, cnButton } from "@/components/ui";
+import { Card, PageHeader, cnButton } from "@/components/ui";
 import { api, type Summary } from "@/lib/api";
 
 type Keyword = { id: number; keyword: string; weight: number };
@@ -28,7 +28,7 @@ export default function SettingsPage() {
   const controls = summary?.controls;
   return (
     <div className="grid gap-4">
-      <h1 className="page-title">Settings</h1>
+      <PageHeader title="Settings" description="Sending caps, hunt defaults, and service profiles." icon="lock" />
       <Card>
         <h2 className="mb-3 font-semibold">Sending caps and mode</h2>
         <dl className="grid gap-3 text-sm md:grid-cols-2">
