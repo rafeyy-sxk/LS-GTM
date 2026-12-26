@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { api, invalidateApiCache } from "@/lib/api";
@@ -36,32 +36,41 @@ export function HuntWizard() {
   const [geography, setGeography] = useState("any");
   const [status, setStatus] = useState<HuntStatus | null>(null);
   const [running, setRunning] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState("");
+  const [huntError, setHuntError] = useState("");
   const [showAllNiches, setShowAllNiches] = useState(false);
   const [showAllSources, setShowAllSources] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
-    Promise.all([
-      api<Onboarding>("/api/onboarding"),
-      api<HuntStatus>("/api/hunt"),
-    ])
-      .then(([payload, hunt]) => {
-        if (cancelled) return;
+  const loadCatalog = useCallback(() => {
+    setCatalogLoading(true);
+    setCatalogError("");
+    api<Onboarding>("/api/onboarding")
+      .then((payload) => {
         setNiches(payload.niches);
         setCommunities(payload.communities);
         setSelectedNiches(payload.niches.slice(0, 6).map((item) => item.id));
         setSelectedSources(payload.communities.filter((item) => item.enabled).map((item) => `community:${item.community_id}`));
-        setStatus(hunt);
       })
-      .catch((error: Error) => toast.error(error.message))
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
+      .catch((error: Error) => {
+        setCatalogError(error.message || "Could not load niches and sources.");
+      })
+      .finally(() => setCatalogLoading(false));
   }, []);
+
+  const loadHunt = useCallback(() => {
+    setHuntError("");
+    api<HuntStatus>("/api/hunt")
+      .then(setStatus)
+      .catch((error: Error) => {
+        setHuntError(error.message || "Could not load hunt status.");
+      });
+  }, []);
+
+  useEffect(() => {
+    loadCatalog();
+    loadHunt();
+  }, [loadCatalog, loadHunt]);
 
   async function runHunt() {
     setRunning(true);
@@ -100,14 +109,26 @@ export function HuntWizard() {
         <h2 className="mt-1 text-2xl font-medium tracking-tight">Pick where to look, then run the hunt.</h2>
       </div>
       <p className="mt-2 text-sm text-muted-foreground">Nothing fetches until you start. Choose niches, sources, work mode, and geography.</p>
+      {catalogError ? (
+        <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
+          <p className="text-rose-600">{catalogError}</p>
+          <button type="button" className="text-[#7C5CFF]" onClick={loadCatalog}>Retry</button>
+        </div>
+      ) : null}
+      {huntError ? (
+        <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+          <p className="text-zinc-500">Hunt status is unavailable right now.</p>
+          <button type="button" className="text-[#7C5CFF]" onClick={loadHunt}>Retry hunt status</button>
+        </div>
+      ) : null}
       <div className="mt-4 grid gap-4 md:grid-cols-2">
         <div>
           <div className="mb-2 text-sm font-medium">Niches</div>
           <div className="flex flex-wrap gap-2">
-            {loading && Array.from({ length: PREVIEW_COUNT }).map((_, index) => (
+            {catalogLoading && Array.from({ length: PREVIEW_COUNT }).map((_, index) => (
               <Skeleton key={index} className="h-7 w-24 rounded-full" />
             ))}
-            {!loading && visibleNiches.map((niche) => (
+            {!catalogLoading && visibleNiches.map((niche) => (
               <button
                 key={niche.id}
                 type="button"
@@ -118,7 +139,7 @@ export function HuntWizard() {
               </button>
             ))}
           </div>
-          {!loading && niches.length > PREVIEW_COUNT && (
+          {!catalogLoading && niches.length > PREVIEW_COUNT && (
             <button type="button" className="mt-2 text-xs text-[#7C5CFF]" onClick={() => setShowAllNiches((current) => !current)}>
               {showAllNiches ? "Show less" : "Show more"}
             </button>
@@ -127,10 +148,10 @@ export function HuntWizard() {
         <div>
           <div className="mb-2 text-sm font-medium">Sources</div>
           <div className="flex flex-wrap gap-2">
-            {loading && Array.from({ length: PREVIEW_COUNT }).map((_, index) => (
+            {catalogLoading && Array.from({ length: PREVIEW_COUNT }).map((_, index) => (
               <Skeleton key={index} className="h-7 w-28 rounded-full" />
             ))}
-            {!loading && visibleCommunities.map((community) => {
+            {!catalogLoading && visibleCommunities.map((community) => {
               const id = `community:${community.community_id}`;
               return (
                 <button
@@ -145,7 +166,7 @@ export function HuntWizard() {
               );
             })}
           </div>
-          {!loading && communities.length > PREVIEW_COUNT && (
+          {!catalogLoading && communities.length > PREVIEW_COUNT && (
             <button type="button" className="mt-2 text-xs text-[#7C5CFF]" onClick={() => setShowAllSources((current) => !current)}>
               {showAllSources ? "Show less" : "Show more"}
             </button>
@@ -166,7 +187,7 @@ export function HuntWizard() {
           <option value="eu">Europe</option>
         </select>
       </div>
-      <Button className="mt-5 h-11 bg-[#7C5CFF] px-5 text-white hover:bg-[#6b4ef0]" onClick={runHunt} disabled={running || loading}>
+      <Button className="mt-5 h-11 bg-[#7C5CFF] px-5 text-white hover:bg-[#6b4ef0]" onClick={runHunt} disabled={running || catalogLoading || Boolean(catalogError)}>
         {running ? "Running hunt…" : "Run hunt now"}
       </Button>
       {status?.steps?.length ? (

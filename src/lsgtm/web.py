@@ -243,7 +243,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         path, query = parse_path_and_query(self.path)
         if path == "/api/health":
             status = ai_status()
-            self._json(HTTPStatus.OK, {"ok": True, "ai": status})
+            self._json(HTTPStatus.OK, {"ok": True, "ai": {"available": bool(status["available"])}})
             return
         if path == "/api/csrf":
             self._json(HTTPStatus.OK, {"csrf": self.server.csrf_token})

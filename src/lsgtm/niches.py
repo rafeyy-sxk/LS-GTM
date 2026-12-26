@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 
-from lsgtm.db import DatabaseTarget, database
+from lsgtm.db import DatabaseTarget, database, lock_schema, retry_on_deadlock
 from lsgtm.intent_discovery import list_intent_signals
 
 # Seed demand notes come from a 2026-12-26 public sample:
@@ -50,22 +50,27 @@ def _now() -> datetime:
 
 
 def ensure_niche_catalog(db_target: DatabaseTarget) -> list[dict[str, object]]:
-    with database(db_target) as connection:
-        connection.execute(
-            """CREATE TABLE IF NOT EXISTS niche_catalog (
-                   niche_id TEXT PRIMARY KEY,
-                   payload_json TEXT NOT NULL,
-                   updated_at TEXT NOT NULL
-               )"""
-        )
-        count = connection.execute("SELECT COUNT(*) FROM niche_catalog").fetchone()
-        if int(count[0]) == 0:
-            for niche in NICHES:
-                connection.execute(
-                    "INSERT INTO niche_catalog (niche_id, payload_json, updated_at) VALUES (?, ?, ?)",
-                    (niche["id"], json.dumps(niche), _now().isoformat()),
-                )
-        rows = connection.execute("SELECT payload_json FROM niche_catalog ORDER BY niche_id").fetchall()
+    def _ensure() -> list[dict[str, object]]:
+        with database(db_target) as connection:
+            lock_schema(connection, db_target)
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS niche_catalog (
+                       niche_id TEXT PRIMARY KEY,
+                       payload_json TEXT NOT NULL,
+                       updated_at TEXT NOT NULL
+                   )"""
+            )
+            count = connection.execute("SELECT COUNT(*) FROM niche_catalog").fetchone()
+            if int(count[0]) == 0:
+                for niche in NICHES:
+                    connection.execute(
+                        "INSERT INTO niche_catalog (niche_id, payload_json, updated_at) VALUES (?, ?, ?)",
+                        (niche["id"], json.dumps(niche), _now().isoformat()),
+                    )
+            rows = connection.execute("SELECT payload_json FROM niche_catalog ORDER BY niche_id").fetchall()
+        return rows
+
+    rows = retry_on_deadlock(_ensure)
     catalog = []
     for row in rows:
         try:

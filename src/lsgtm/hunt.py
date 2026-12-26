@@ -5,7 +5,7 @@ import os
 from datetime import datetime, timedelta, timezone
 
 from lsgtm.communities import ensure_communities, run_one_community
-from lsgtm.db import DatabaseTarget, _is_postgres, database
+from lsgtm.db import DatabaseTarget, _is_postgres, database, lock_schema, retry_on_deadlock
 from lsgtm.dossier import build_dossier, convert_kept_signal
 from lsgtm.fetch_budget import FetchBudget
 from lsgtm.intent_discovery import (
@@ -132,19 +132,21 @@ def ensure_hunt_tables(db_target: DatabaseTarget) -> None:
             finished_at TEXT
         )""",
     ]
-    with database(db_target) as connection:
-        if _is_postgres(db_target):
+    def _ensure() -> None:
+        with database(db_target) as connection:
             # CREATE TABLE IF NOT EXISTS is not concurrency-safe on Postgres.
-            connection.execute("SELECT pg_advisory_xact_lock(?)", (87231401,))
-        for statement in statements:
-            connection.execute(statement)
-        connection.execute(
-            """INSERT INTO hunt_settings (
-                   id, onboarded, niches_json, sources_json, work_modes_json, geography, preset_id, updated_at
-               ) VALUES (1, 0, '[]', '[]', '[]', '', '', ?)
-               ON CONFLICT(id) DO NOTHING""",
-            (_iso(),),
-        )
+            lock_schema(connection, db_target)
+            for statement in statements:
+                connection.execute(statement)
+            connection.execute(
+                """INSERT INTO hunt_settings (
+                       id, onboarded, niches_json, sources_json, work_modes_json, geography, preset_id, updated_at
+                   ) VALUES (1, 0, '[]', '[]', '[]', '', '', ?)
+                   ON CONFLICT(id) DO NOTHING""",
+                (_iso(),),
+            )
+
+    retry_on_deadlock(_ensure)
 
 
 def _loads(value: object, fallback):
