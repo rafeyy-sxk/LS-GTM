@@ -7,7 +7,7 @@ test("owner can run the main dashboard flows", async ({ page }) => {
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   await expect(page.getByText("AI: off, using rules & templates")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Hunt now", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Run hunt now", exact: true }).first()).toBeVisible();
 
   await page.goto("/signals");
   await expect(page.getByRole("heading", { name: "Signals" })).toBeVisible();

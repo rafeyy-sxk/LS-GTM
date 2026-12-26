@@ -3,11 +3,8 @@
 import { FormEvent, useEffect, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 import { Eye, EyeOff, Moon, Sun } from "lucide-react";
-import { motion } from "framer-motion";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
-import { MeshGradient } from "@/components/mesh-gradient";
-import { LoginHero } from "@/components/login-hero";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -62,33 +59,32 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="relative min-h-screen overflow-x-hidden">
-      <MeshGradient className="absolute inset-0" />
-      <div className="pointer-events-none absolute inset-y-0 right-0 hidden w-[42%] opacity-70 lg:block">
-        <LoginHero />
-      </div>
+    <div className="relative min-h-screen overflow-x-hidden text-[#0B1026]">
+      <picture>
+        <source srcSet="/brand/login-bg.webp" type="image/webp" />
+        <img src="/brand/login-bg.jpg" alt="" className="absolute inset-0 h-full w-full object-cover" />
+      </picture>
+      <div className="absolute inset-0 hidden bg-[#0B1026]/70 dark:block" />
       <header className="relative z-10 flex items-center justify-between px-5 py-5 md:px-10">
         <div className="flex items-center gap-3">
-          <img src="/brand/lsgtm-icon-192.png" alt="" width={40} height={40} className="h-10 w-10 rounded-xl shadow-lg" />
-          <div className="font-display text-xl font-bold text-white drop-shadow">LS GTM</div>
+          <img src="/brand/lsgtm-icon-192.png" alt="" width={40} height={40} className="h-10 w-10 rounded-[12px] object-cover" />
+          <div className="brand-name text-lg text-[#0B1026] dark:text-white">LS GTM</div>
         </div>
         <Button variant="outline" size="icon" aria-label="Toggle dark mode" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
           {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
         </Button>
       </header>
-      <main className="relative z-10 mx-auto grid min-h-[calc(100vh-88px)] w-full max-w-6xl items-center gap-10 overflow-x-hidden px-5 pb-10 lg:grid-cols-[1.15fr_0.85fr] lg:px-10">
-        <motion.section className="min-w-0" initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ type: "spring", stiffness: 120, damping: 16 }}>
-          <p className="text-xs font-semibold uppercase tracking-[0.22em] text-white/80">Buyer intelligence</p>
-          <h1 className="login-title mt-4 max-w-full text-white drop-shadow-lg">Find clients who already need you.</h1>
-        </motion.section>
-        <motion.form
+      <main className="relative z-10 mx-auto grid min-h-[calc(100vh-88px)] w-full max-w-6xl items-center gap-10 px-5 pb-10 lg:grid-cols-[1.15fr_0.85fr] lg:px-10">
+        <section className="min-w-0">
+          <p className="text-xs font-medium uppercase tracking-[0.16em] text-zinc-500 dark:text-zinc-300">Buyer intelligence</p>
+          <h1 className="login-title mt-4 max-w-xl text-[#0B1026] dark:text-white">Find clients who already need you.</h1>
+        </section>
+        <form
           onSubmit={onSubmit}
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="border-beam w-full rounded-[28px] border border-white/30 bg-white/90 p-6 shadow-2xl backdrop-blur-xl dark:bg-slate-950/80 md:p-8"
+          className="w-full rounded-xl border border-zinc-200 bg-white p-6 shadow-sm md:p-8"
         >
-          <h2 className="font-display text-3xl">Sign in</h2>
-          <p className="mt-2 text-sm text-muted-foreground">Owner account only. Public sign-up is disabled.</p>
+          <h2 className="text-2xl font-semibold tracking-normal">Sign in</h2>
+          <p className="mt-2 text-sm text-zinc-500">Owner account only. Public sign-up is disabled.</p>
           <div className="mt-6 grid gap-2">
             <Label htmlFor="email">Work email</Label>
             <Input id="email" name="email" type="email" required autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} />
@@ -106,9 +102,9 @@ export default function LoginPage() {
             <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />
             Remember me
           </label>
-          <button className="shimmer-btn mt-6 h-11 w-full rounded-xl text-base font-semibold text-white" type="submit" disabled={loading}>{loading ? "Signing in…" : "Sign in"}</button>
+          <button className="mt-6 h-11 w-full rounded-xl bg-[#7C5CFF] text-base font-semibold text-white" type="submit" disabled={loading}>{loading ? "Signing in…" : "Sign in"}</button>
           {message && <p className="mt-3 text-sm text-rose-600" role="alert">{message}</p>}
-        </motion.form>
+        </form>
       </main>
     </div>
   );
