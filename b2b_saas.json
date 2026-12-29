@@ -1,0 +1,42 @@
+{
+  "name": "B2B SaaS — US SDR/BDR Hiring Signal",
+  "location": "United States",
+  "employees_min": 10,
+  "employees_max": 50,
+  "industry_keywords": [
+    "b2b saas",
+    "software as a service",
+    "saas"
+  ],
+  "exclude_keywords": [
+    "staffing",
+    "recruiting",
+    "healthcare",
+    "medical"
+  ],
+  "decision_maker_titles": [
+    "founder",
+    "co-founder",
+    "ceo",
+    "head of sales",
+    "vp sales",
+    "vp of sales",
+    "vice president of sales"
+  ],
+  "hiring_roles": [
+    "sdr",
+    "bdr",
+    "sales development representative"
+  ],
+  "hiring_window_days": 90,
+  "sales_employees_min": 0,
+  "sales_employees_max": 3,
+  "require_verified_email": true,
+  "skip_mobile_enrichment": true,
+  "max_credits_per_run": 25,
+  "ats_hosts": [
+    "boards.greenhouse.io",
+    "jobs.lever.co",
+    "jobs.ashbyhq.com"
+  ]
+}

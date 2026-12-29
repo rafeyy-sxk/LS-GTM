@@ -457,6 +457,44 @@ CREATE TABLE IF NOT EXISTS dossier_people (
     source_url TEXT NOT NULL,
     fetched_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS candidate_companies (
+    id INTEGER PRIMARY KEY,
+    company TEXT NOT NULL,
+    domain TEXT NOT NULL UNIQUE,
+    job_post_url TEXT NOT NULL DEFAULT '',
+    job_title TEXT NOT NULL DEFAULT '',
+    location TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT '',
+    posted_at TEXT,
+    employee_count INTEGER,
+    sales_count INTEGER,
+    industry_text TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'new',
+    reject_reason TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS contact_leads (
+    id INTEGER PRIMARY KEY,
+    company TEXT NOT NULL,
+    website TEXT NOT NULL DEFAULT '',
+    domain TEXT NOT NULL DEFAULT '',
+    job_post_url TEXT NOT NULL DEFAULT '',
+    contact_name TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
+    linkedin_url TEXT NOT NULL DEFAULT '',
+    email TEXT NOT NULL DEFAULT '',
+    email_status TEXT NOT NULL DEFAULT 'unknown',
+    phone TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT '',
+    evidence_url TEXT NOT NULL DEFAULT '',
+    verified_by TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'rejected'
+        CHECK (status IN ('valid', 'rejected')),
+    reject_reason TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_contact_leads_status ON contact_leads(status);
+CREATE INDEX IF NOT EXISTS idx_contact_leads_domain ON contact_leads(domain);
 """
 
 POSTGRES_SCHEMA = """
@@ -931,6 +969,44 @@ CREATE TABLE IF NOT EXISTS dossier_people (
     source_url TEXT NOT NULL,
     fetched_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS candidate_companies (
+    id BIGSERIAL PRIMARY KEY,
+    company TEXT NOT NULL,
+    domain TEXT NOT NULL UNIQUE,
+    job_post_url TEXT NOT NULL DEFAULT '',
+    job_title TEXT NOT NULL DEFAULT '',
+    location TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT '',
+    posted_at TEXT,
+    employee_count INTEGER,
+    sales_count INTEGER,
+    industry_text TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'new',
+    reject_reason TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS contact_leads (
+    id BIGSERIAL PRIMARY KEY,
+    company TEXT NOT NULL,
+    website TEXT NOT NULL DEFAULT '',
+    domain TEXT NOT NULL DEFAULT '',
+    job_post_url TEXT NOT NULL DEFAULT '',
+    contact_name TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
+    linkedin_url TEXT NOT NULL DEFAULT '',
+    email TEXT NOT NULL DEFAULT '',
+    email_status TEXT NOT NULL DEFAULT 'unknown',
+    phone TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT '',
+    evidence_url TEXT NOT NULL DEFAULT '',
+    verified_by TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'rejected'
+        CHECK (status IN ('valid', 'rejected')),
+    reject_reason TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_contact_leads_status ON contact_leads(status);
+CREATE INDEX IF NOT EXISTS idx_contact_leads_domain ON contact_leads(domain);
 """
 
 
@@ -1050,6 +1126,52 @@ def migrate_sqlite_schema(connection: Any) -> None:
             steps_json TEXT NOT NULL DEFAULT '[]',
             updated_at TEXT NOT NULL
         )"""
+    )
+    connection.execute(
+        """CREATE TABLE IF NOT EXISTS candidate_companies (
+            id INTEGER PRIMARY KEY,
+            company TEXT NOT NULL,
+            domain TEXT NOT NULL UNIQUE,
+            job_post_url TEXT NOT NULL DEFAULT '',
+            job_title TEXT NOT NULL DEFAULT '',
+            location TEXT NOT NULL DEFAULT '',
+            source TEXT NOT NULL DEFAULT '',
+            posted_at TEXT,
+            employee_count INTEGER,
+            sales_count INTEGER,
+            industry_text TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'new',
+            reject_reason TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        )"""
+    )
+    connection.execute(
+        """CREATE TABLE IF NOT EXISTS contact_leads (
+            id INTEGER PRIMARY KEY,
+            company TEXT NOT NULL,
+            website TEXT NOT NULL DEFAULT '',
+            domain TEXT NOT NULL DEFAULT '',
+            job_post_url TEXT NOT NULL DEFAULT '',
+            contact_name TEXT NOT NULL DEFAULT '',
+            title TEXT NOT NULL DEFAULT '',
+            linkedin_url TEXT NOT NULL DEFAULT '',
+            email TEXT NOT NULL DEFAULT '',
+            email_status TEXT NOT NULL DEFAULT 'unknown',
+            phone TEXT NOT NULL DEFAULT '',
+            source TEXT NOT NULL DEFAULT '',
+            evidence_url TEXT NOT NULL DEFAULT '',
+            verified_by TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'rejected'
+                CHECK (status IN ('valid', 'rejected')),
+            reject_reason TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        )"""
+    )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_contact_leads_status ON contact_leads(status)"
+    )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_contact_leads_domain ON contact_leads(domain)"
     )
 
 
@@ -1250,6 +1372,44 @@ def migrate_postgres_schema(connection: Any) -> None:
             source_url TEXT NOT NULL,
             fetched_at TEXT NOT NULL
         )""",
+        """CREATE TABLE IF NOT EXISTS candidate_companies (
+            id BIGSERIAL PRIMARY KEY,
+            company TEXT NOT NULL,
+            domain TEXT NOT NULL UNIQUE,
+            job_post_url TEXT NOT NULL DEFAULT '',
+            job_title TEXT NOT NULL DEFAULT '',
+            location TEXT NOT NULL DEFAULT '',
+            source TEXT NOT NULL DEFAULT '',
+            posted_at TEXT,
+            employee_count INTEGER,
+            sales_count INTEGER,
+            industry_text TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'new',
+            reject_reason TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        )""",
+        """CREATE TABLE IF NOT EXISTS contact_leads (
+            id BIGSERIAL PRIMARY KEY,
+            company TEXT NOT NULL,
+            website TEXT NOT NULL DEFAULT '',
+            domain TEXT NOT NULL DEFAULT '',
+            job_post_url TEXT NOT NULL DEFAULT '',
+            contact_name TEXT NOT NULL DEFAULT '',
+            title TEXT NOT NULL DEFAULT '',
+            linkedin_url TEXT NOT NULL DEFAULT '',
+            email TEXT NOT NULL DEFAULT '',
+            email_status TEXT NOT NULL DEFAULT 'unknown',
+            phone TEXT NOT NULL DEFAULT '',
+            source TEXT NOT NULL DEFAULT '',
+            evidence_url TEXT NOT NULL DEFAULT '',
+            verified_by TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'rejected'
+                CHECK (status IN ('valid', 'rejected')),
+            reject_reason TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        )""",
+        "CREATE INDEX IF NOT EXISTS idx_contact_leads_status ON contact_leads(status)",
+        "CREATE INDEX IF NOT EXISTS idx_contact_leads_domain ON contact_leads(domain)",
     )
     for statement in statements:
         connection.execute(statement)
