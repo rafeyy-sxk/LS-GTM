@@ -295,6 +295,40 @@ class BrightDataProvider:
         ]
 
 
+class ZenserpProvider:
+    name = "zenserp"
+
+    def __init__(self, api_key: str, *, transport: HttpJSON | None = None, timeout: int = 15):
+        self.api_key = api_key.strip()
+        self._transport = transport or _default_http_json
+        self._timeout = timeout
+
+    def search(self, query: str, *, num_results: int = 10) -> list[SerpResult]:
+        if not self.api_key:
+            return []
+        params = urlencode({"q": query, "num": min(max(num_results, 1), 100)})
+        status, payload = self._transport(
+            "GET",
+            f"https://app.zenserp.com/api/v2/search?{params}",
+            {"apikey": self.api_key},
+            None,
+            self._timeout,
+        )
+        if status < 200 or status >= 300:
+            return []
+        items = payload.get("organic") if isinstance(payload.get("organic"), list) else []
+        return [
+            SerpResult(
+                title=str(item.get("title") or "").strip(),
+                url=str(item.get("url") or item.get("link") or "").strip(),
+                snippet=str(item.get("description") or item.get("snippet") or "").strip(),
+                source="zenserp",
+            )
+            for item in items
+            if isinstance(item, dict) and str(item.get("url") or item.get("link") or "").strip()
+        ]
+
+
 def resolve_serp_provider(
     preferred: str | None = None,
     *,
@@ -307,6 +341,8 @@ def resolve_serp_provider(
     def _build(name: str) -> SerpProvider | None:
         if name == "serper" and environ.get("SERPER_API_KEY", "").strip():
             return SerperProvider(environ["SERPER_API_KEY"], transport=transport)
+        if name == "zenserp" and environ.get("ZENSERP_API_KEY", "").strip():
+            return ZenserpProvider(environ["ZENSERP_API_KEY"], transport=transport)
         if name == "tavily" and environ.get("TAVILY_API_KEY", "").strip():
             return TavilyProvider(environ["TAVILY_API_KEY"], transport=transport)
         if name == "exa" and environ.get("EXA_API_KEY", "").strip():
@@ -321,7 +357,7 @@ def resolve_serp_provider(
 
     if choice:
         return _build(choice)
-    for name in ("serper", "tavily", "exa", "brightdata"):
+    for name in ("serper", "zenserp", "tavily", "exa", "brightdata"):
         provider = _build(name)
         if provider is not None:
             return provider

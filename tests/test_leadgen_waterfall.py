@@ -13,7 +13,7 @@ from lsgtm.db import database, initialize_database
 from lsgtm.email_waterfall import CreditBudget, generate_email_patterns, resolve_verified_email
 from lsgtm.lead_gen import load_icp_config, run_contact_lead_batch
 from lsgtm.leadgen_cli import main as cli_main
-from lsgtm.serp_provider import CandidateRecord, CsvImportProvider, SerpResult, discover_ats_candidates
+from lsgtm.serp_provider import CandidateRecord, CsvImportProvider, SerpResult, ZenserpProvider, discover_ats_candidates, resolve_serp_provider
 
 
 class _FakeSerp:
@@ -188,6 +188,28 @@ class LeadGenWaterfallTests(unittest.TestCase):
         )
         self.assertEqual(blocked["email_status"], "credits_exhausted")
         self.assertEqual(len(calls), 1)
+
+    def test_zenserp_provider_and_resolution(self) -> None:
+        calls: list[tuple[str, str, dict[str, str]]] = []
+
+        def fake_http(method: str, url: str, headers: dict[str, str], body, timeout: int):
+            calls.append((method, url, headers))
+            return 200, {
+                "organic": [
+                    {
+                        "title": "SDR - CloudAcme",
+                        "url": "https://boards.greenhouse.io/cloudacme/jobs/42",
+                        "description": "B2B SaaS startup hiring SDR in US",
+                    }
+                ]
+            }
+
+        provider = resolve_serp_provider(env={"ZENSERP_API_KEY": "z_test"}, transport=fake_http)
+        self.assertIsInstance(provider, ZenserpProvider)
+        results = provider.search("site:boards.greenhouse.io SDR", num_results=5)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].source, "zenserp")
+        self.assertEqual(calls[0][2]["apikey"], "z_test")
 
     def test_email_patterns_generated(self) -> None:
         patterns = generate_email_patterns("Jane Doe", "acme.io")
